@@ -25,6 +25,10 @@ export default async function DoPage() {
     ? await supabase.from("employees").select("id, name, role").order("created_at", { ascending: true })
     : await supabase.rpc("get_staff");
 
+  // 不需要看 DO 的员工（Mahan）：选负责人时不列出（SQL 未运行时为空）
+  const { data: hideRows } = await supabase.rpc("get_hide_do_ids");
+  const hideIds: string[] = (hideRows ?? []).map((r: any) => (typeof r === "string" ? r : r?.get_hide_do_ids ?? r?.id)).filter(Boolean);
+
   // DO 单 + 步骤（普通员工只看到自己负责的；can_see_all_do 的员工看全部；由 RLS 过滤）
   const { data: orders } = await supabase
     .from("do_orders")
@@ -57,6 +61,7 @@ export default async function DoPage() {
       orders={orders ?? []}
       steps={steps ?? []}
       files={files ?? []}
+      hideIds={hideIds}
     />
   );
 }

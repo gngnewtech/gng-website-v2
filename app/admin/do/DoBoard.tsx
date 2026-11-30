@@ -125,7 +125,7 @@ const modal: React.CSSProperties = { width: "100%", maxWidth: 420, background: "
 const label: React.CSSProperties = { fontSize: 13, color: "#64748b", margin: "14px 0 6px", display: "block" };
 const numChip = (has: boolean): React.CSSProperties => ({ fontSize: 12, padding: "2px 9px", borderRadius: 999, whiteSpace: "nowrap", flex: "none", border: `1px solid ${has ? "#bfdbfe" : "#e2e8f0"}`, background: has ? "#eff6ff" : "#fff", color: has ? "#1d4ed8" : "#94a3b8" });
 
-export default function DoBoard({ me, email, employees, orders: ordersProp, steps: stepsProp, files: filesProp = [] }: { me: Me; email: string; employees: Emp[]; orders: Order[]; steps: Step[]; files?: DFile[] }) {
+export default function DoBoard({ me, email, employees, orders: ordersProp, steps: stepsProp, files: filesProp = [], hideIds = [] }: { me: Me; email: string; employees: Emp[]; hideIds?: string[]; orders: Order[]; steps: Step[]; files?: DFile[] }) {
   const router = useRouter();
   const sb = useMemo(() => createClient(), []);
   // 语言：跟登录时选的一致（localStorage gng_lang），没选过就跟浏览器语言
@@ -333,7 +333,7 @@ export default function DoBoard({ me, email, employees, orders: ordersProp, step
                   style={{ width: "100%", fontSize: 11, padding: "4px 4px", border: "none", borderTop: "1px dashed #e2e8f0", fontFamily: "inherit", outline: "none", cursor: "pointer",
                     background: who ? (isMe ? "#fffbeb" : "#eff6ff") : "transparent", color: who ? (isMe ? "#b45309" : "#1d4ed8") : "#94a3b8" }}>
                   <option value="">{who ? t.unassign : t.assign}</option>
-                  {employees.map((e) => <option key={e.id} value={e.id}>👤 {e.id === me.id ? t.mine : e.name}</option>)}
+                  {employees.filter((e) => !hideIds.includes(e.id) || e.id === who).map((e) => <option key={e.id} value={e.id}>👤 {e.id === me.id ? t.mine : e.name}</option>)}
                 </select>
               ) : who ? (
                 <span style={{ fontSize: 11, padding: "4px 6px", borderTop: "1px dashed #e2e8f0", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
@@ -449,7 +449,7 @@ export default function DoBoard({ me, email, employees, orders: ordersProp, step
               <>
                 <span style={label}>{t.fAssignee}</span>
                 <select value={form.assignee_id} onChange={(e) => setForm({ ...form, assignee_id: e.target.value })} style={field}>
-                  {employees.map((e) => <option key={e.id} value={e.id}>{e.name}{e.role ? ` · ${e.role}` : ""}</option>)}
+                  {employees.filter((e) => !hideIds.includes(e.id) || e.id === form.assignee_id).map((e) => <option key={e.id} value={e.id}>{e.name}{e.role ? ` · ${e.role}` : ""}</option>)}
                 </select>
               </>
             )}

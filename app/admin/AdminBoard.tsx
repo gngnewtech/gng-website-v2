@@ -947,7 +947,7 @@ function DoColumn({ emp, orders: allOrders, files = [], employees, stepsByOrder,
               <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>{t.assignTo(doStepName(st.name, lang))}</h3>
               <p style={{ fontSize: 13, color: "#64748b", margin: "4px 0 16px", wordBreak: "break-word" }}>{stepMenu.title}</p>
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                {employees.map((e) => {
+                {employees.filter((e) => !e.hide_do || st.assignee_id === e.id).map((e) => {
                   const cur = st.assignee_id === e.id;
                   return (
                     <button key={e.id} onClick={() => pick(e.id)}

@@ -14,3 +14,15 @@ update public.employees set hide_do = true where lower(username) = 'soxibagng';
 
 -- 检查：Mahan 这一行 hide_do 应为 true
 select name, username, hide_do from public.employees where hide_do;
+
+-- DO 流程页给步骤 / DO 单选负责人时，不列出 hide_do 的员工
+-- （普通员工读不到 employees 表，所以用一个只返回 id 的函数）
+create or replace function public.get_hide_do_ids()
+returns setof uuid
+language sql stable security definer
+set search_path to 'public'
+as $$
+  select id from employees where hide_do;
+$$;
+
+grant execute on function public.get_hide_do_ids() to authenticated;
