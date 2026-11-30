@@ -12,7 +12,7 @@ export default async function EmployeePage() {
 
   const { data: me } = await supabase
     .from("employees")
-    .select("id, name, role, dept, email, is_admin, is_manager")
+    .select("*") // 含 hide_do（SQL 未运行时该字段为空也不报错）
     .eq("user_id", user.id)
     .maybeSingle();
 

@@ -17,7 +17,7 @@ const DO_BUCKET = "do-files";
 const DO_MAX_MB = 10;
 const isImgFile = (f: { mime: string | null; name: string }) => (f.mime ?? "").startsWith("image/") || /\.(png|jpe?g|webp|gif|heic|heif)$/i.test(f.name);
 type DoStep = { id: string; order_id: string; step_no: number; name: string; done_at: string | null; done_by_name: string | null; assignee_id?: string | null };
-type Employee = { id: string; name: string; role: string | null; dept: string | null; email: string; absent: boolean; is_admin?: boolean; is_manager?: boolean; user_id?: string | null; username?: string | null };
+type Employee = { id: string; name: string; role: string | null; dept: string | null; email: string; absent: boolean; is_admin?: boolean; is_manager?: boolean; user_id?: string | null; username?: string | null; hide_do?: boolean };
 
 function stats(tasks: Task[]) {
   const total = tasks.length;
@@ -330,7 +330,7 @@ export default function AdminBoard({ employees, tasks: tasksProp, notes: notesPr
         }
       `}</style>
       <header style={{ background: "#0f172a", color: "#f1f5f9", position: "sticky", top: 0, zIndex: 10 }}>
-        <div className="ab-head" style={{ maxWidth: selected ? 1360 : 960, margin: "0 auto", padding: "0 24px", height: 56, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <div className="ab-head" style={{ maxWidth: selected && !selected.hide_do ? 1360 : 960, margin: "0 auto", padding: "0 24px", height: 56, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <span className="ab-brand" style={{ color: "#fbbf24", fontFamily: "ui-monospace,monospace", letterSpacing: ".16em", fontSize: 13, whiteSpace: "nowrap" }}>● ADMIN.GNGNT.COM</span>
           <div className="ab-head-right" style={{ display: "flex", alignItems: "center", gap: 16, fontSize: 14 }}>
             <span style={{ fontSize: 12, padding: "2px 8px", borderRadius: 999, border: "1px solid #334155", color: "#fbbf24", whiteSpace: "nowrap", flex: "none" }}>{isAdmin ? "管理员" : "经理"}</span>
@@ -341,7 +341,7 @@ export default function AdminBoard({ employees, tasks: tasksProp, notes: notesPr
         </div>
       </header>
 
-      <main className="ab-main" style={{ maxWidth: selected ? 1360 : 960, margin: "0 auto", padding: 24 }}>
+      <main className="ab-main" style={{ maxWidth: selected && !selected.hide_do ? 1360 : 960, margin: "0 auto", padding: 24 }}>
         {selected ? (
           <Detail emp={selected} tasks={tasksOf(selected.id)} onBack={() => setSelectedId(null)}
             onCycle={doCycle} onSetPriority={doSetPriority} notesByTask={notesByTask} onAddNote={doAddNote} onDeleteNote={doDeleteNote} meId={meId} onSetStart={doSetStart} onDelete={(t: Task) => setConfirmDelete(t)} onEdit={(t: Task) => setEditTask(t)} isAdmin={isAdmin} onManageAccount={(e: Employee) => setCredsFor(e)} canRemove={isAdmin && !selected.is_admin && selected.id !== meId} onRemove={() => setRemoveEmp(selected)}
@@ -604,7 +604,7 @@ function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], steps
           <div style={{ fontSize: 12, color: "#94a3b8" }}>完成 {s.done}/{s.total}</div>
         </div>
       </div>
-      <div className="ab-cols" style={{ marginTop: 24 }}>
+      <div className={emp.hide_do ? undefined : "ab-cols"} style={{ marginTop: 24 }}>
       <section style={{ minWidth: 0 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", margin: "0 0 12px" }}>
         <h4 style={{ fontSize: 14, fontWeight: 600, color: "#475569", margin: 0 }}>每日任务</h4>
@@ -638,7 +638,7 @@ function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], steps
         </>
       )}
       </section>
-      <DoColumn emp={emp} orders={doOrders} files={doFiles} employees={employees} stepsByOrder={stepsByOrder} onToggle={onToggleStep} onAssign={onAssignStep} />
+      {!emp.hide_do && <DoColumn emp={emp} orders={doOrders} files={doFiles} employees={employees} stepsByOrder={stepsByOrder} onToggle={onToggleStep} onAssign={onAssignStep} />}
       </div>
 
       {confirmDone && (

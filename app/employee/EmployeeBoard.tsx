@@ -11,7 +11,7 @@ type Task = {
   assignee_id: string; parent_id: string | null; created_by: string | null; acknowledged: boolean; start_at: string | null;
 };
 type Staff = { id: string; name: string; role: string | null; dept: string | null };
-type Me = { id: string; name: string; role: string | null; dept: string | null; email: string };
+type Me = { id: string; name: string; role: string | null; dept: string | null; email: string; hide_do?: boolean };
 type Target = { id: string; name: string; role: string | null; is_manager: boolean | null; is_admin: boolean | null };
 
 const T = {
@@ -608,7 +608,7 @@ export default function EmployeeBoard({ me, tasks: initialTasks, staff, transfer
 
         <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "0 0 6px" }}>
           <h3 style={{ fontSize: 15, fontWeight: 600, color: "#475569", margin: 0 }}>{t.myTasks}</h3>
-          <a href="/admin/do" style={{ fontSize: 12, padding: "3px 12px", borderRadius: 999, border: "1px solid #cbd5e1", background: "#fff", color: "#334155", textDecoration: "none", whiteSpace: "nowrap" }}>{t.doFlow}</a>
+          {!me.hide_do && <a href="/admin/do" style={{ fontSize: 12, padding: "3px 12px", borderRadius: 999, border: "1px solid #cbd5e1", background: "#fff", color: "#334155", textDecoration: "none", whiteSpace: "nowrap" }}>{t.doFlow}</a>}
         </div>
         <p style={{ fontSize: 12, color: "#94a3b8", margin: "0 0 14px" }}>{t.hint}</p>
 

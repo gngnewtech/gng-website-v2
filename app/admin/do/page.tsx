@@ -15,6 +15,7 @@ export default async function DoPage() {
     .eq("user_id", user.id)
     .maybeSingle();
   if (!me) redirect("/login");
+  if (me.hide_do) redirect("/employee"); // 不需要看 DO 流程的员工（Mahan）
 
   const canManage = !!(me.is_admin || me.is_manager);
 
