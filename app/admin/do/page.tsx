@@ -32,7 +32,7 @@ export default async function DoPage() {
   // DO 单 + 步骤（普通员工只看到自己负责的；can_see_all_do 的员工看全部；由 RLS 过滤）
   const { data: orders } = await supabase
     .from("do_orders")
-    .select("id, title, do_no, invoice_no, assignee_id, created_at, done_at")
+    .select("*") // 含退货字段 returned_at / return_reason / returned_by_name（SQL 未运行时为空也不报错）
     .order("created_at", { ascending: false });
 
   const ids = (orders ?? []).map((o: any) => o.id);

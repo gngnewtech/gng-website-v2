@@ -9,7 +9,7 @@ import { photosToPdf } from "@/lib/photoToPdf";
 
 type Me = { id: string; name: string; isAdmin: boolean; canManage: boolean; canSeeAll?: boolean };
 type Emp = { id: string; name: string; role: string | null };
-type Order = { id: string; title: string; do_no: string | null; invoice_no: string | null; assignee_id: string; created_at: string; done_at: string | null };
+type Order = { id: string; title: string; do_no: string | null; invoice_no: string | null; assignee_id: string; created_at: string; done_at: string | null; returned_at?: string | null; return_reason?: string | null; returned_by_name?: string | null };
 type DFile = { id: string; order_id: string; path: string; name: string; mime: string | null; size: number | null; uploaded_by: string | null; uploaded_by_name: string | null; created_at: string; step_id?: string | null };
 const BUCKET = "do-files";
 const MAX_MB = 10;
@@ -42,6 +42,8 @@ const T = {
     undoStep: (name: string) => `取消「${name}」这一步？`, opFail: "操作失败", saved: "已保存", created: "已新建 DO",
     deleteFail: "删除失败", deleted: "已删除",
     assign: "+ 分配", unassign: "不分配", assigned: (n: string) => `已分配给 ${n}`, unassigned: "已取消分配", mine: "我",
+    ret: "退货", undoRet: "撤销退货", returnedTag: "已退货", retTitle: "退货", retReason: "退货原因", retReasonPh: "例如：客户拒收 / 型号不对 / 货物损坏…",
+    retMsg: "确认后这张 DO 直接算完成，收到「已完成」里。", retOk: "确认退货", retDone: "已标记退货", undoRetConfirm: "撤销退货？这张 DO 会回到进行中（如果步骤没全部完成）。", undoRetDone: "已撤销退货",
   },
   en: {
     brand: "DO FLOW", title: "DO Flow", newDo: "+ New DO", board: "Task Board", myTasks: "My Tasks", logout: "Log out",
@@ -60,6 +62,8 @@ const T = {
     undoStep: (name: string) => `Uncheck "${name}"?`, opFail: "Action failed", saved: "Saved", created: "DO created",
     deleteFail: "Delete failed", deleted: "Deleted",
     assign: "+ Assign", unassign: "Unassigned", assigned: (n: string) => `Assigned to ${n}`, unassigned: "Unassigned", mine: "Me",
+    ret: "Return", undoRet: "Undo Return", returnedTag: "Returned", retTitle: "Return", retReason: "Return reason", retReasonPh: "e.g. Customer refused / wrong model / damaged goods…",
+    retMsg: "After confirming, this DO counts as completed and moves to Completed.", retOk: "Confirm Return", retDone: "Marked as returned", undoRetConfirm: "Undo return? This DO goes back to in progress (unless all steps are done).", undoRetDone: "Return undone",
   },
 };
 
@@ -73,7 +77,7 @@ const stepName = (name: string, lang: Lang) => (lang === "en" ? STEP_EN[name] ??
 // 后端返回的常见中文错误，英文界面下翻译
 const ERR_EN: Record<string, string> = {
   "未登录": "Not logged in", "缺少标题": "Title is required", "缺少参数": "Missing parameter",
-  "标题不能为空": "Title cannot be empty", "无权限": "No permission", "无权限删除": "No permission to delete", "未知操作": "Unknown action",
+  "标题不能为空": "Title cannot be empty", "无权限": "No permission", "无权限删除": "No permission to delete", "未知操作": "Unknown action", "请填写退货原因": "Please enter a return reason",
 };
 const errText = (e: string | undefined, lang: Lang) => (e && lang === "en" ? ERR_EN[e] ?? e : e);
 
@@ -152,6 +156,7 @@ export default function DoBoard({ me, email, employees, orders: ordersProp, step
   const [doneOpen, setDoneOpen] = useState(false);
   const [form, setForm] = useState<null | { id?: string; title: string; do_no: string; invoice_no: string; assignee_id: string }>(null);
   const [confirmDelete, setConfirmDelete] = useState<Order | null>(null);
+  const [retForm, setRetForm] = useState<null | { order: Order; reason: string }>(null);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState("");
   const showToast = (m: string) => { setToast(m); setTimeout(() => setToast(""), 1800); };
@@ -243,7 +248,8 @@ export default function DoBoard({ me, email, employees, orders: ordersProp, step
   // 已完成：7 步全勾，或最后一步「完成」已勾 → 跟已完成任务一样收到最下面
   const finishStep = (o: Order) => (stepsOf[o.id] ?? []).find((s) => s.name === "完成");
   // 「完成」这一格不再显示：前面 7 步全部完成就算完成（以前手动勾过「完成」的单子也算）
-  const isDone = (o: Order) => { const l = (stepsOf[o.id] ?? []).filter((s) => s.name !== "完成"); return l.length > 0 && (l.every((s) => s.done_at) || !!finishStep(o)?.done_at); };
+  // 已退货 → 直接算完成
+  const isDone = (o: Order) => { if (o.returned_at) return true; const l = (stepsOf[o.id] ?? []).filter((s) => s.name !== "完成"); return l.length > 0 && (l.every((s) => s.done_at) || !!finishStep(o)?.done_at); };
   const active = visible.filter((o) => !isDone(o)).sort(byDoDate);
   const done = visible.filter(isDone).sort(byDoDate);
 
@@ -264,6 +270,28 @@ export default function DoBoard({ me, email, employees, orders: ordersProp, step
     const r = await api({ action: "assignStep", step_id: s.id, to_assignee_id: toId || null });
     if (!r.ok) { setSteps(backup); showToast(errText(r.error, lang) || t.opFail); return; }
     showToast(toId ? t.assigned(empName[toId] ?? "") : t.unassigned);
+    router.refresh();
+  };
+
+  // 退货：填原因 → 整张 DO 算完成；撤销退货 → 回到按步骤计算
+  const saveReturn = async () => {
+    if (!retForm || !retForm.reason.trim()) return;
+    const { order, reason } = retForm;
+    setBusy(true);
+    const r = await api({ action: "setReturn", order_id: order.id, returned: true, reason: reason.trim() });
+    setBusy(false);
+    if (!r.ok) { showToast(errText(r.error, lang) || t.opFail); return; }
+    setOrders((prev) => prev.map((x) => (x.id === order.id ? { ...x, returned_at: new Date().toISOString(), return_reason: reason.trim(), returned_by_name: me.name } : x)));
+    setRetForm(null);
+    showToast(t.retDone);
+    router.refresh();
+  };
+  const undoReturn = async (o: Order) => {
+    if (!confirm(t.undoRetConfirm)) return;
+    const r = await api({ action: "setReturn", order_id: o.id, returned: false });
+    if (!r.ok) { showToast(errText(r.error, lang) || t.opFail); return; }
+    setOrders((prev) => prev.map((x) => (x.id === o.id ? { ...x, returned_at: null, return_reason: null, returned_by_name: null } : x)));
+    showToast(t.undoRetDone);
     router.refresh();
   };
 
@@ -296,6 +324,7 @@ export default function DoBoard({ me, email, employees, orders: ordersProp, step
     const n = l.filter((s) => s.done_at).length;
     const nextId = l.find((s) => !s.done_at)?.id;
     const finished = isDone(o);
+    const returned = !!o.returned_at;
     const canAssign = true; // 所有员工都能把步骤分配给别人（能看到这张 DO 就能分配）
     return (
       <div key={o.id} style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, padding: 16 }}>
@@ -304,10 +333,20 @@ export default function DoBoard({ me, email, employees, orders: ordersProp, step
           <span style={numChip(!!o.do_no)}>DO {o.do_no || "—"}</span>
           <span style={numChip(!!o.invoice_no)}>{t.invoice} {o.invoice_no || "—"}</span>
           <span style={{ fontSize: 12, color: "#475569", background: "#f1f5f9", borderRadius: 999, padding: "2px 9px", whiteSpace: "nowrap", flex: "none" }}>👤 {empName[o.assignee_id] ?? "?"}</span>
+          {returned && <span style={{ fontSize: 12, fontWeight: 600, color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 999, padding: "2px 9px", whiteSpace: "nowrap", flex: "none" }}>↩ {t.returnedTag}</span>}
           <span style={{ marginLeft: "auto", fontSize: 13, fontWeight: 600, color: finished ? "#047857" : "#475569", flex: "none" }}>{n}/{l.length || 7}</span>
           <button onClick={() => openEdit(o)} style={actBtn()}>{t.edit}</button>
+          {returned
+            ? <button onClick={() => undoReturn(o)} style={actBtn("#b91c1c", "#fecaca")}>{t.undoRet}</button>
+            : <button onClick={() => setRetForm({ order: o, reason: "" })} style={actBtn("#b91c1c", "#fecaca")}>↩ {t.ret}</button>}
           {me.canManage && <button onClick={() => setConfirmDelete(o)} style={actBtn("#dc2626", "#fecaca")}>{t.delete}</button>}
         </div>
+        {returned && (
+          <div style={{ marginBottom: 10, padding: "8px 10px", borderRadius: 8, background: "#fef2f2", border: "1px solid #fecaca", fontSize: 13, color: "#7f1d1d", lineHeight: 1.5, wordBreak: "break-word" }}>
+            <b>{t.retReason}：</b>{o.return_reason || "—"}
+            <span style={{ fontSize: 11, color: "#b91c1c", marginLeft: 8, whiteSpace: "nowrap" }}>{o.returned_by_name ?? ""} {fmt(o.returned_at ?? null, lang)}</span>
+          </div>
+        )}
         <div className="do-steps">
           {l.map((s) => {
             const on = !!s.done_at;
@@ -470,6 +509,26 @@ export default function DoBoard({ me, email, employees, orders: ordersProp, step
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
               <button onClick={() => setConfirmDelete(null)} style={btnGhost}>{t.cancel}</button>
               <button onClick={() => doDelete(confirmDelete)} style={{ background: "#dc2626", color: "#fff", border: "none", borderRadius: 8, padding: "9px 16px", fontSize: 14, fontWeight: 500, cursor: "pointer" }}>{t.delete}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {retForm && (
+        <div style={overlay} onClick={() => setRetForm(null)}>
+          <div style={modal} onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>↩ {t.retTitle}</h3>
+            <p style={{ fontSize: 15, fontWeight: 600, margin: "10px 0 0", wordBreak: "break-word" }}>{retForm.order.title}</p>
+            <span style={label}>{t.retReason}</span>
+            <textarea autoFocus rows={3} value={retForm.reason} onChange={(e) => setRetForm({ ...retForm, reason: e.target.value })}
+              placeholder={t.retReasonPh} style={{ ...field, resize: "vertical" }} />
+            <p style={{ fontSize: 12, color: "#64748b", margin: "8px 0 0" }}>{t.retMsg}</p>
+            <div style={{ display: "flex", gap: 10, marginTop: 20, justifyContent: "flex-end" }}>
+              <button onClick={() => setRetForm(null)} style={btnGhost}>{t.cancel}</button>
+              <button disabled={busy || !retForm.reason.trim()} onClick={saveReturn}
+                style={{ background: "#b91c1c", color: "#fff", border: "none", borderRadius: 8, padding: "9px 16px", fontSize: 14, fontWeight: 500, cursor: "pointer", opacity: busy || !retForm.reason.trim() ? 0.5 : 1 }}>
+                {busy ? t.saving : t.retOk}
+              </button>
             </div>
           </div>
         </div>

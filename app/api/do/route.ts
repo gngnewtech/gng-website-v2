@@ -60,6 +60,16 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true });
   }
 
+  if (action === "setReturn") {
+    // 退货（returned=true，必须填原因）/ 撤销退货（returned=false）；权限由数据库 set_do_return 校验
+    const { order_id, returned, reason } = body;
+    if (!order_id) return NextResponse.json({ error: "缺少参数" }, { status: 400 });
+    if (returned && !String(reason ?? "").trim()) return NextResponse.json({ error: "请填写退货原因" }, { status: 400 });
+    const { error } = await supabase.rpc("set_do_return", { p_order: order_id, p_returned: !!returned, p_reason: returned ? String(reason).trim() : null });
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ ok: true });
+  }
+
   if (action === "delete") {
     const { order_id } = body;
     // 先删存储里的附件文件（表记录会随 DO 单级联删除）

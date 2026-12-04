@@ -41,7 +41,7 @@ export default async function AdminPage() {
   // DO 单 + 步骤（详情页右栏显示该员工负责的 DO）
   const { data: doOrders } = await (supabase as any)
     .from("do_orders")
-    .select("id, title, do_no, invoice_no, assignee_id, created_at, done_at")
+    .select("*") // 含退货字段 returned_at / return_reason / returned_by_name（SQL 未运行时为空也不报错）
     .order("created_at", { ascending: false });
   const doIds = (doOrders ?? []).map((o: any) => o.id);
   const { data: doSteps } = doIds.length

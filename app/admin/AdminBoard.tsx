@@ -11,7 +11,7 @@ const NOTE_LABELS = { placeholder: "写进一步的进展或消息…", add: "�
 
 type TaskState = "todo" | "doing" | "done";
 type Task = { id: string; assignee_id: string; parent_id?: string | null; name: string; state: TaskState; important: boolean; urgent: boolean; note: string | null; is_private?: boolean; start_at?: string | null; recur?: Recur | null };
-type DoOrder = { id: string; title: string; do_no: string | null; invoice_no: string | null; assignee_id: string; created_at: string; done_at: string | null };
+type DoOrder = { id: string; title: string; do_no: string | null; invoice_no: string | null; assignee_id: string; created_at: string; done_at: string | null; returned_at?: string | null; return_reason?: string | null; returned_by_name?: string | null };
 type DoFile = { id: string; order_id: string; path: string; name: string; mime: string | null; uploaded_by_name: string | null; created_at: string; step_id?: string | null };
 const DO_BUCKET = "do-files";
 const DO_MAX_MB = 10;
@@ -700,6 +700,7 @@ const DO_T = {
     assignTo: (s: string) => `「${s}」分配给谁？`, unassign: "不分配", markDone: "✓ 标记完成", undoDone: "取消完成", close: "关闭",
     undoConfirm: (s: string) => `取消「${s}」这一步？`, opFail: "操作失败", assignFail: "分配失败",
     assigned: (s: string, n: string) => `「${s}」已分配给 ${n}`, unassigned: (s: string) => `「${s}」已取消分配`,
+    returnedTag: "已退货", retReason: "退货原因",
   },
   en: {
     title: "DOs", flow: "DO Flow →", all: "All", only: (n: string) => `Only ${n}`,
@@ -710,6 +711,7 @@ const DO_T = {
     assignTo: (s: string) => `Assign "${s}" to whom?`, unassign: "Unassign", markDone: "✓ Mark done", undoDone: "Undo done", close: "Close",
     undoConfirm: (s: string) => `Uncheck "${s}"?`, opFail: "Action failed", assignFail: "Assign failed",
     assigned: (s: string, n: string) => `"${s}" assigned to ${n}`, unassigned: (s: string) => `"${s}" unassigned`,
+    returnedTag: "Returned", retReason: "Return reason",
   },
 };
 const doLangNow = (): DoLang => {
@@ -797,7 +799,8 @@ function DoColumn({ emp, orders: allOrders, files = [], employees, stepsByOrder,
   // 已完成：7 步全勾，或最后一步「完成」已勾 → 跟已完成任务一样收到最下面
   const finishStep = (o: DoOrder) => (stepsByOrder[o.id] ?? []).find((s) => s.name === "完成");
   // 「完成」这一格不再显示：前面 7 步全部完成就算完成（以前手动勾过「完成」的单子也算）
-  const isDone = (o: DoOrder) => { const l = (stepsByOrder[o.id] ?? []).filter((s) => s.name !== "完成"); return l.length > 0 && (l.every((s) => s.done_at) || !!finishStep(o)?.done_at); };
+  // 已退货 → 直接算完成
+  const isDone = (o: DoOrder) => { if (o.returned_at) return true; const l = (stepsByOrder[o.id] ?? []).filter((s) => s.name !== "完成"); return l.length > 0 && (l.every((s) => s.done_at) || !!finishStep(o)?.done_at); };
   const active = orders.filter((o) => !isDone(o)).sort(byDoDate);
   const done = orders.filter(isDone).sort(byDoDate);
   const fmtT = (iso: string) => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
@@ -820,6 +823,7 @@ function DoColumn({ emp, orders: allOrders, files = [], employees, stepsByOrder,
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <span style={{ flex: 1, minWidth: 120, fontWeight: 600, color: "#0f172a", wordBreak: "break-word" }}>{o.title}</span>
           <span style={{ fontSize: 12, padding: "1px 8px", borderRadius: 999, flex: "none", border: `1px solid ${o.assignee_id === emp.id ? "#f59e0b" : "#e2e8f0"}`, background: o.assignee_id === emp.id ? "#fffbeb" : "#f8fafc", color: o.assignee_id === emp.id ? "#b45309" : "#64748b" }}>{empName[o.assignee_id] ?? "—"}</span>
+          {o.returned_at && <span style={{ fontSize: 12, fontWeight: 600, color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 999, padding: "1px 8px", whiteSpace: "nowrap", flex: "none" }}>↩ {t.returnedTag}</span>}
           <span style={{ fontSize: 12, color: "#64748b", flex: "none" }}>{doneCount}/{steps.length}</span>
           {allFiles.some((f) => f.order_id === o.id) && (
             <button onClick={() => mergeOrder(o)} disabled={merging === o.id} title={t.mergeTip}
@@ -832,6 +836,12 @@ function DoColumn({ emp, orders: allOrders, files = [], employees, stepsByOrder,
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
             {o.do_no && <span style={doChip}>DO {o.do_no}</span>}
             {o.invoice_no && <span style={doChip}>{t.invoice} {o.invoice_no}</span>}
+          </div>
+        )}
+        {o.returned_at && (
+          <div style={{ marginTop: 8, padding: "6px 8px", borderRadius: 6, background: "#fef2f2", border: "1px solid #fecaca", fontSize: 12, color: "#7f1d1d", lineHeight: 1.5, wordBreak: "break-word" }}>
+            <b>{t.retReason}：</b>{o.return_reason || "—"}
+            <span style={{ fontSize: 10, color: "#b91c1c", marginLeft: 6, whiteSpace: "nowrap" }}>{o.returned_by_name ?? ""} {fmtT(o.returned_at)}</span>
           </div>
         )}
         <div className="ab-dosteps">
