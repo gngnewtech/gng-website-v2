@@ -201,12 +201,21 @@ export default function AdminBoard({ employees, tasks: tasksProp, notes: notesPr
 
   const filtered = employees.filter((e) => e.name.includes(query) || (e.role ?? "").includes(query) || (e.dept ?? "").includes(query));
 
-  const doAssign = async (empId: string, name: string, important: boolean, urgent: boolean, isPrivate: boolean, startAt: string, recur: Recur | "") => {
+  // 批量分配：names 每一项建一条独立任务，按顺序逐条提交（保持原顺序）
+  const doAssign = async (empId: string, names: string[], important: boolean, urgent: boolean, isPrivate: boolean, startAt: string, recur: Recur | "") => {
     setBusy(true);
     // 设了重复但没选日期 → 从今天开始
     const day = startAt || (recur ? dayKey(new Date()) : "");
-    await api({ action: "assign", assignee_id: empId, name, important, urgent, is_private: isAdmin && isPrivate, start_at: day ? new Date(`${day}T00:00`).toISOString() : null, recur: recur || null });
-    setBusy(false); setAssignOpen(false); router.refresh();
+    const start_at = day ? new Date(`${day}T00:00`).toISOString() : null;
+    let ok = 0;
+    for (const name of names) {
+      const r = await api({ action: "assign", assignee_id: empId, name, important, urgent, is_private: isAdmin && isPrivate, start_at, recur: recur || null });
+      if (r) ok++;
+    }
+    setBusy(false); setAssignOpen(false);
+    const who = employees.find((e) => e.id === empId)?.name ?? "";
+    showToast(ok === names.length ? `已分配 ${ok} 条任务给 ${who}` : `成功 ${ok} 条，失败 ${names.length - ok} 条`);
+    router.refresh();
   };
   // 子任务：原任务留在原负责人名下，给选中的同事新建一条子任务（parent_id = 原任务）
   const doSubtask = async (parent: Task, toId: string, name: string, startDay: string, important: boolean, urgent: boolean) => {
@@ -985,9 +994,18 @@ function DoColumn({ emp, orders: allOrders, files = [], employees, stepsByOrder,
 }
 const doChip: React.CSSProperties = { fontSize: 12, padding: "2px 9px", borderRadius: 999, border: "1px solid #bfdbfe", background: "#eff6ff", color: "#1d4ed8", whiteSpace: "nowrap" };
 
+// 多行文本 → 任务列表：一行一条，去掉开头编号（1. / 1、 / 1) / （1） / - / •），忽略空行
+function parseTaskLines(text: string): string[] {
+  return text
+    .split(/\r?\n/)
+    .map((l) => l.trim().replace(/^(?:[（(]\d{1,3}[)）]\s*|\d{1,3}(?:[)）、:：]|\.(?!\d))\s*|[-*•·]\s+)/, "").trim())
+    .filter(Boolean);
+}
+
 function AssignModal({ employees, defaultId, busy, canPrivate, onClose, onAssign }: any) {
   const [empId, setEmpId] = useState(defaultId ?? employees[0]?.id);
   const [name, setName] = useState("");
+  const names = parseTaskLines(name);
   const [important, setImportant] = useState(false);
   const [urgent, setUrgent] = useState(false);
   const [isPrivate, setIsPrivate] = useState(false);
@@ -998,14 +1016,22 @@ function AssignModal({ employees, defaultId, busy, canPrivate, onClose, onAssign
     <div style={overlay} onClick={onClose}>
       <div style={modal} onClick={(e) => e.stopPropagation()}>
         <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>分配任务</h3>
-        <p style={{ fontSize: 13, color: "#64748b", margin: "4px 0 20px" }}>选择员工并填写任务内容。</p>
+        <p style={{ fontSize: 13, color: "#64748b", margin: "4px 0 20px" }}>选择员工并填写任务内容，一行一条可一次分配多条。</p>
         <label style={lbl}>分配给</label>
         <select value={empId} onChange={(e) => setEmpId(e.target.value)} style={field}>
           {employees.map((e: Employee) => <option key={e.id} value={e.id}>{e.name} · {e.role}</option>)}
         </select>
         <div style={{ height: 16 }} />
         <label style={lbl}>任务内容</label>
-        <input value={name} autoFocus onChange={(e) => setName(e.target.value)} placeholder="例如：整理销售数据" style={field} />
+        <textarea value={name} autoFocus rows={Math.min(10, Math.max(3, name.split("\n").length))} onChange={(e) => setName(e.target.value)} placeholder={"一行一条，例如：\n1. 整理销售数据\n2. 跟进客户应收款"} style={{ ...field, height: "auto", resize: "vertical", lineHeight: 1.5, fontFamily: "inherit" }} />
+        {names.length > 1 && (
+          <div style={{ marginTop: 8, border: "1px solid #dbeafe", background: "#f8fbff", borderRadius: 8, padding: "8px 10px" }}>
+            <div style={{ fontSize: 12, color: "#1d4ed8", marginBottom: 4 }}>将创建 {names.length} 条任务（优先级、日期、重复对每条都生效）</div>
+            <ol style={{ margin: 0, paddingLeft: 20, maxHeight: 140, overflowY: "auto", fontSize: 13, color: "#334155", lineHeight: 1.6 }}>
+              {names.map((n, i) => <li key={i}>{n}</li>)}
+            </ol>
+          </div>
+        )}
         <div style={{ height: 16 }} />
         <label style={lbl}>优先级（四象限）</label>
         <div style={{ display: "flex", gap: 10 }}>
@@ -1037,7 +1063,7 @@ function AssignModal({ employees, defaultId, busy, canPrivate, onClose, onAssign
         )}
         <div style={{ display: "flex", gap: 10, marginTop: 24, justifyContent: "flex-end" }}>
           <button onClick={onClose} style={btnGhost}>取消</button>
-          <button disabled={busy || !name.trim()} onClick={() => onAssign(empId, name.trim(), important, urgent, isPrivate, startAt, recur)} style={{ ...btnPrimary, opacity: busy || !name.trim() ? 0.5 : 1 }}>{busy ? "提交中…" : "确认分配"}</button>
+          <button disabled={busy || names.length === 0} onClick={() => onAssign(empId, names, important, urgent, isPrivate, startAt, recur)} style={{ ...btnPrimary, opacity: busy || names.length === 0 ? 0.5 : 1 }}>{busy ? "提交中…" : names.length > 1 ? `确认分配 ${names.length} 条` : "确认分配"}</button>
         </div>
       </div>
     </div>
