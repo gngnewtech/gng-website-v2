@@ -103,6 +103,35 @@ function byTodayFirst(a: Task, b: Task) {
   const at = isToday(a) ? 0 : 1, bt = isToday(b) ? 0 : 1;
   return at !== bt ? at - bt : byTimeUrgent(a, b);
 }
+// —— 去重：任务名归一化（去首尾空格、合并空白、去编号前缀、忽略大小写和全/半角标点差异）——
+function normName(s: string) {
+  return (s ?? "")
+    .normalize("NFKC")
+    .trim()
+    .replace(/^(?:[（(]\d{1,3}[)）]\s*|\d{1,3}(?:[)）、:：]|\.(?!\d))\s*|[-*•·]\s+)/, "")
+    .replace(/[\s。．.,，;；!！?？]+$/g, "")
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+// 找出同一员工名下「名字相同的未完成任务」，每组保留一条（进行中 > 有跟进 > 有子任务 > 排在前面的）
+function findDuplicates(tasks: Task[], allTasks: Task[], notesByTask: Record<string, TaskNote[]>) {
+  const groups: Record<string, Task[]> = {};
+  tasks.filter((t) => t.state !== "done").forEach((t) => { const k = normName(t.name); if (k) (groups[k] ||= []).push(t); });
+  const hasKids = (t: Task) => allTasks.some((x) => x.parent_id === t.id);
+  const score = (t: Task) => (t.state === "doing" ? 4 : 0) + ((notesByTask[t.id]?.length ?? 0) > 0 ? 2 : 0) + (hasKids(t) ? 1 : 0);
+  const dupIds = new Set<string>();      // 所有属于重复组的任务（用于打标记）
+  const removable: Task[] = [];          // 可以安全删掉的多余任务（无跟进、无子任务）
+  const kept: Task[] = [];               // 有跟进/子任务、不自动删的多余任务
+  let groupCount = 0;
+  Object.values(groups).forEach((list) => {
+    if (list.length < 2) return;
+    groupCount++;
+    list.forEach((t) => dupIds.add(t.id));
+    const [, ...extras] = [...list].sort((a, b) => score(b) - score(a));
+    extras.forEach((t) => ((notesByTask[t.id]?.length ?? 0) > 0 || hasKids(t) ? kept : removable).push(t));
+  });
+  return { dupIds, removable, kept, groupCount };
+}
 // 私密任务标记（只有管理员会拿到私密任务，经理那边数据库已过滤）
 function PrivateBadge({ t }: { t: Task }) {
   if (!t.is_private) return null;
@@ -203,18 +232,37 @@ export default function AdminBoard({ employees, tasks: tasksProp, notes: notesPr
 
   // 批量分配：names 每一项建一条独立任务，按顺序逐条提交（保持原顺序）
   const doAssign = async (empId: string, names: string[], important: boolean, urgent: boolean, isPrivate: boolean, startAt: string, recur: Recur | "") => {
+    // 去重：同一批里重复的、以及 TA 名下已有同名未完成任务的，都跳过
+    const existing = new Set(tasks.filter((t) => t.assignee_id === empId && t.state !== "done").map((t) => normName(t.name)));
+    const seen = new Set<string>();
+    const toCreate = names.filter((n) => { const k = normName(n); if (!k || existing.has(k) || seen.has(k)) return false; seen.add(k); return true; });
+    const skipped = names.length - toCreate.length;
+    const who = employees.find((e) => e.id === empId)?.name ?? "";
+    if (toCreate.length === 0) { setAssignOpen(false); showToast(`${who} 已有这些任务，未重复创建`); return; }
     setBusy(true);
     // 设了重复但没选日期 → 从今天开始
     const day = startAt || (recur ? dayKey(new Date()) : "");
     const start_at = day ? new Date(`${day}T00:00`).toISOString() : null;
     let ok = 0;
-    for (const name of names) {
+    for (const name of toCreate) {
       const r = await api({ action: "assign", assignee_id: empId, name, important, urgent, is_private: isAdmin && isPrivate, start_at, recur: recur || null });
       if (r) ok++;
     }
     setBusy(false); setAssignOpen(false);
-    const who = employees.find((e) => e.id === empId)?.name ?? "";
-    showToast(ok === names.length ? `已分配 ${ok} 条任务给 ${who}` : `成功 ${ok} 条，失败 ${names.length - ok} 条`);
+    const skipTxt = skipped > 0 ? `，跳过重复 ${skipped} 条` : "";
+    showToast(ok === toCreate.length ? `已分配 ${ok} 条任务给 ${who}${skipTxt}` : `成功 ${ok} 条，失败 ${toCreate.length - ok} 条${skipTxt}`);
+    router.refresh();
+  };
+  // 去重：批量删除多余的重复任务（只删没有跟进、没有子任务的那些）
+  const doDedupe = async (list: Task[]) => {
+    if (list.length === 0) return;
+    const ids = new Set(list.map((t) => t.id));
+    const backup = tasks;
+    setTasks((prev) => prev.filter((x) => !ids.has(x.id)));
+    let ok = 0;
+    for (const t of list) if (await api({ action: "delete", task_id: t.id })) ok++;
+    if (ok < list.length) { setTasks(backup); showToast(`已删除 ${ok} 条，失败 ${list.length - ok} 条`); }
+    else showToast(`已去重，删除 ${ok} 条重复任务`);
     router.refresh();
   };
   // 子任务：原任务留在原负责人名下，给选中的同事新建一条子任务（parent_id = 原任务）
@@ -362,7 +410,7 @@ export default function AdminBoard({ employees, tasks: tasksProp, notes: notesPr
         {selected ? (
           <Detail emp={selected} tasks={tasksOf(selected.id)} onBack={() => setSelectedId(null)}
             onCycle={doCycle} onSetState={doSetState} onSetPriority={doSetPriority} notesByTask={notesByTask} onAddNote={doAddNote} onDeleteNote={doDeleteNote} meId={meId} onSetStart={doSetStart} onDelete={(t: Task) => setConfirmDelete(t)} onEdit={(t: Task) => setEditTask(t)} isAdmin={isAdmin} onManageAccount={(e: Employee) => setCredsFor(e)} canRemove={isAdmin && !selected.is_admin && selected.id !== meId} onRemove={() => setRemoveEmp(selected)}
-            onAssignHere={() => { setAssignFor(selected.id); setAssignOpen(true); }} onSubtask={(t: Task) => setSubFor(t)} allTasks={tasks} bar={bar}
+            onAssignHere={() => { setAssignFor(selected.id); setAssignOpen(true); }} onSubtask={(t: Task) => setSubFor(t)} onDedupe={doDedupe} allTasks={tasks} bar={bar}
             doOrders={doOrders} doFiles={doFiles} employees={employees} stepsByOrder={stepsByOrder} onToggleStep={doToggleStep} onAssignStep={doAssignStep} />
         ) : (
           <>
@@ -437,7 +485,7 @@ export default function AdminBoard({ employees, tasks: tasksProp, notes: notesPr
         )}
       </main>
 
-      {assignOpen && <AssignModal employees={employees} defaultId={assignFor} busy={busy} canPrivate={isAdmin} onClose={() => setAssignOpen(false)} onAssign={doAssign} />}
+      {assignOpen && <AssignModal employees={employees} tasks={tasks} defaultId={assignFor} busy={busy} canPrivate={isAdmin} onClose={() => setAssignOpen(false)} onAssign={doAssign} />}
       {subFor && <SubtaskModal task={subFor} employees={employees} busy={busy} onClose={() => setSubFor(null)} onConfirm={doSubtask} />}
       {confirmDelete && (
         <div style={overlay} onClick={() => setConfirmDelete(null)}>
@@ -482,7 +530,7 @@ export default function AdminBoard({ employees, tasks: tasksProp, notes: notesPr
   );
 }
 
-function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], stepsByOrder = {}, onToggleStep, onAssignStep, onBack, onCycle, onSetState, onSetPriority, notesByTask, onAddNote, onDeleteNote, meId, onSetStart, onDelete, onEdit, onAssignHere, onSubtask, allTasks = [], bar, isAdmin, onManageAccount, canRemove, onRemove }: any) {
+function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], stepsByOrder = {}, onToggleStep, onAssignStep, onBack, onCycle, onSetState, onSetPriority, notesByTask, onAddNote, onDeleteNote, meId, onSetStart, onDelete, onEdit, onAssignHere, onSubtask, onDedupe, allTasks = [], bar, isAdmin, onManageAccount, canRemove, onRemove }: any) {
   const s = stats(tasks); const m = META[statusOf(emp, tasks)];
   const sorted = [...tasks].sort((a, b) => {
     // 已完成的排到最后；其余：紧急优先 → 有时间的按时间 → 无时间的在后
@@ -520,11 +568,34 @@ function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], steps
     const iso = override !== undefined ? override : (day ? new Date(`${day}T00:00`).toISOString() : null);
     setEditingStart(null); onSetStart(t.id, iso, iso ? (recurDraft || null) : null);
   };
-  const activeTasks = sorted.filter((t: Task) => t.state !== "done");
-  const doneTasks = sorted.filter((t: Task) => t.state === "done");
-  const [doneOpen, setDoneOpen] = useState(false);
   const taskName: Record<string, string> = useMemo(() => Object.fromEntries(allTasks.map((x: Task) => [x.id, x.name])), [allTasks]);
   const empName: Record<string, string> = useMemo(() => Object.fromEntries(employees.map((e: Employee) => [e.id, e.name])), [employees]);
+  // —— 检索：按任务名、跟进内容、子任务名/负责人、所属主任务名匹配，空格分隔多个关键词（全部命中）——
+  const [search, setSearch] = useState("");
+  useEffect(() => { setSearch(""); }, [emp.id]);
+  const terms = normName(search).split(" ").filter(Boolean);
+  const matches = (t: Task) => {
+    if (terms.length === 0) return true;
+    const hay = normName([
+      t.name,
+      ...(notesByTask[t.id] ?? []).map((n: TaskNote) => n.body),
+      ...allTasks.filter((x: Task) => x.parent_id === t.id).map((x: Task) => `${x.name} ${empName[x.assignee_id] ?? ""}`),
+      t.parent_id ? taskName[t.parent_id] ?? "" : "",
+    ].join(" "));
+    return terms.every((w) => hay.includes(w));
+  };
+  const shown = sorted.filter(matches);
+  const activeTasks = shown.filter((t: Task) => t.state !== "done");
+  const doneTasks = shown.filter((t: Task) => t.state === "done");
+  const [doneOpen, setDoneOpen] = useState(false);
+  useEffect(() => { if (search.trim()) setDoneOpen(true); }, [search]); // 检索时自动展开「已完成」
+  const doneExpanded = doneOpen;
+  // —— 去重 ——
+  const dup = useMemo(() => findDuplicates(tasks, allTasks, notesByTask), [tasks, allTasks, notesByTask]);
+  const [dupOnly, setDupOnly] = useState(false);
+  const [confirmDedupe, setConfirmDedupe] = useState(false);
+  useEffect(() => { if (dup.groupCount === 0) setDupOnly(false); }, [dup.groupCount]);
+  const activeShown = dupOnly ? activeTasks.filter((t: Task) => dup.dupIds.has(t.id)).sort((a: Task, b: Task) => normName(a.name).localeCompare(normName(b.name))) : activeTasks;
   const renderRow = (t: Task) => {
     const editing = editingNote === t.id;
     const tNotes: TaskNote[] = notesByTask[t.id] ?? [];
@@ -540,6 +611,7 @@ function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], steps
           <button onClick={() => onSetPriority(t, !t.important, t.urgent)} style={chipStyle(t.important, "#1d4ed8")}>重要</button>
           <button onClick={() => onSetPriority(t, t.important, !t.urgent)} style={chipStyle(t.urgent, "#be123c")}>紧急</button>
           <PrivateBadge t={t} />
+          {dup.dupIds.has(t.id) && <span style={{ fontSize: 11, padding: "1px 7px", borderRadius: 999, color: "#c2410c", background: "#fff7ed", border: "1px solid #fed7aa", whiteSpace: "nowrap", flex: "none" }}>⚠ 重复</span>}
         </div>
         {/* 第二行：任务标题（整行宽度） */}
         <div className="ab-tname" style={{ padding: "0 16px 8px", fontSize: 15, lineHeight: 1.4, wordBreak: "break-word", textDecoration: t.state === "done" ? "line-through" : "none", color: t.state === "done" ? "#94a3b8" : today ? "#0f172a" : "#334155", fontWeight: today ? 700 : 400 }}>{t.name}</div>
@@ -632,22 +704,45 @@ function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], steps
         </div>
       </div>
       <p style={{ fontSize: 12, color: "#94a3b8", margin: "0 0 12px" }}>今天的任务置顶并以橙色突出 · 点状态字切换进度（已完成再点复制新任务）· 点「日期」可设每天/每周/每月/每2个月/每3个月/每年重复，完成后自动生成下一次 · 点「重要」「紧急」调优先级</p>
-      {sorted.length === 0 ? <div style={{ textAlign: "center", color: "#94a3b8", padding: 32, background: "#fff", border: "1px dashed #e2e8f0", borderRadius: 8 }}>还没有任务</div> : (
+      {sorted.length > 0 && (
+        <div style={{ position: "relative", marginBottom: 12 }}>
+          <input value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setSearch(""); }}
+            placeholder="检索任务：任务名、跟进内容、子任务…（空格分隔多个关键词）"
+            style={{ width: "100%", padding: "10px 34px 10px 12px", border: `1px solid ${search ? "#0f172a" : "#e2e8f0"}`, borderRadius: 8, boxSizing: "border-box", outline: "none", fontSize: 14, background: "#fff" }} />
+          {search && <button onClick={() => setSearch("")} aria-label="清除" style={{ position: "absolute", right: 6, top: "50%", transform: "translateY(-50%)", width: 24, height: 24, border: "none", borderRadius: 999, background: "#f1f5f9", color: "#64748b", cursor: "pointer", fontSize: 14, lineHeight: "24px", padding: 0 }}>×</button>}
+        </div>
+      )}
+      {terms.length > 0 && (
+        <div style={{ fontSize: 12, color: "#64748b", margin: "-4px 0 12px" }}>
+          找到 <b style={{ color: "#0f172a" }}>{shown.length}</b> 条（未完成 {activeTasks.length} · 已完成 {doneTasks.length}）
+        </div>
+      )}
+      {dup.groupCount > 0 && (
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 12, padding: "10px 12px", background: "#fff7ed", border: "1px solid #fed7aa", borderRadius: 8, fontSize: 13, color: "#9a3412" }}>
+          <span>⚠ 发现 <b>{dup.groupCount}</b> 组重复的未完成任务（共 {dup.dupIds.size} 条）</span>
+          <span style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button onClick={() => setDupOnly((v) => !v)} style={dupOnly ? { ...actBtn("#fff", "#c2410c"), background: "#9a3412" } : actBtn("#c2410c", "#fdba74")}>{dupOnly ? "显示全部" : "只看重复"}</button>
+            {dup.removable.length > 0 && <button onClick={() => setConfirmDedupe(true)} style={{ ...actBtn("#fff", "#c2410c"), background: "#c2410c" }}>一键去重（删 {dup.removable.length} 条）</button>}
+          </span>
+        </div>
+      )}
+      {sorted.length === 0 ? <div style={{ textAlign: "center", color: "#94a3b8", padding: 32, background: "#fff", border: "1px dashed #e2e8f0", borderRadius: 8 }}>还没有任务</div>
+        : terms.length > 0 && shown.length === 0 ? <div style={{ textAlign: "center", color: "#94a3b8", padding: 32, background: "#fff", border: "1px dashed #e2e8f0", borderRadius: 8 }}>没有找到包含「{search.trim()}」的任务</div> : (
         <>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            {activeTasks.length === 0
-              ? <div style={{ textAlign: "center", color: "#94a3b8", padding: 24, background: "#fff", border: "1px dashed #e2e8f0", borderRadius: 8 }}>没有未完成的任务</div>
-              : activeTasks.map(renderRow)}
+            {activeShown.length === 0
+              ? <div style={{ textAlign: "center", color: "#94a3b8", padding: 24, background: "#fff", border: "1px dashed #e2e8f0", borderRadius: 8 }}>{terms.length > 0 ? "没有匹配的未完成任务" : "没有未完成的任务"}</div>
+              : activeShown.map(renderRow)}
           </div>
-          {doneTasks.length > 0 && (
+          {doneTasks.length > 0 && !dupOnly && (
             <div style={{ marginTop: 20, background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 12, overflow: "hidden" }}>
               <button onClick={() => setDoneOpen((v) => !v)} style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, padding: "12px 16px", background: "none", border: "none", cursor: "pointer", textAlign: "left" }}>
-                <span style={{ fontSize: 12, color: "#64748b", width: 12, display: "inline-block", transform: doneOpen ? "rotate(90deg)" : "none", transition: "transform .15s" }}>▶</span>
+                <span style={{ fontSize: 12, color: "#64748b", width: 12, display: "inline-block", transform: doneExpanded ? "rotate(90deg)" : "none", transition: "transform .15s" }}>▶</span>
                 <span style={{ fontSize: 14, fontWeight: 600, color: "#047857" }}>已完成</span>
                 <span style={{ fontSize: 12, fontWeight: 600, color: "#047857", background: "#ecfdf5", border: "1px solid #a7f3d0", borderRadius: 999, padding: "1px 8px" }}>{doneTasks.length}</span>
-                <span style={{ marginLeft: "auto", fontSize: 12, color: "#94a3b8" }}>{doneOpen ? "收起" : "展开"}</span>
+                <span style={{ marginLeft: "auto", fontSize: 12, color: "#94a3b8" }}>{doneExpanded ? "收起" : "展开"}</span>
               </button>
-              {doneOpen && (
+              {doneExpanded && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "0 12px 12px" }}>
                   {doneTasks.map(renderRow)}
                 </div>
@@ -660,6 +755,22 @@ function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], steps
       {!emp.hide_do && <DoColumn emp={emp} orders={doOrders} files={doFiles} employees={employees} stepsByOrder={stepsByOrder} onToggle={onToggleStep} onAssign={onAssignStep} />}
       </div>
 
+      {confirmDedupe && (
+        <div style={overlay} onClick={() => setConfirmDedupe(false)}>
+          <div style={modal} onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>一键去重</h3>
+            <p style={{ fontSize: 14, color: "#64748b", margin: "10px 0 8px", lineHeight: 1.6 }}>同名的未完成任务每组保留一条（优先保留进行中、有跟进、有子任务的），以下 <b style={{ color: "#dc2626" }}>{dup.removable.length}</b> 条将被删除，不可撤销：</p>
+            <ol style={{ margin: "0 0 12px", paddingLeft: 20, maxHeight: 200, overflowY: "auto", fontSize: 14, color: "#334155", lineHeight: 1.7 }}>
+              {dup.removable.map((t: Task) => <li key={t.id} style={{ wordBreak: "break-word" }}>{t.name} <span style={{ fontSize: 11, color: TASK_TONE[t.state].color }}>（{TASK_LABEL[t.state]}）</span></li>)}
+            </ol>
+            {dup.kept.length > 0 && <p style={{ fontSize: 12, color: "#9a3412", background: "#fff7ed", borderRadius: 6, padding: "6px 10px", margin: "0 0 12px" }}>另有 {dup.kept.length} 条重复任务带有跟进记录或子任务，不会自动删除，请手动处理（已标「⚠ 重复」）。</p>}
+            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 8 }}>
+              <button onClick={() => setConfirmDedupe(false)} style={btnGhost}>取消</button>
+              <button onClick={() => { setConfirmDedupe(false); onDedupe(dup.removable); }} style={{ background: "#dc2626", color: "#fff", border: "none", borderRadius: 8, padding: "9px 16px", fontSize: 14, fontWeight: 500, cursor: "pointer" }}>确认删除 {dup.removable.length} 条</button>
+            </div>
+          </div>
+        </div>
+      )}
       {confirmDone && (
         <div style={overlay} onClick={() => setConfirmDone(null)}>
           <div style={modal} onClick={(e) => e.stopPropagation()}>
@@ -1012,10 +1123,15 @@ function parseTaskLines(text: string): string[] {
     .filter(Boolean);
 }
 
-function AssignModal({ employees, defaultId, busy, canPrivate, onClose, onAssign }: any) {
+function AssignModal({ employees, tasks = [], defaultId, busy, canPrivate, onClose, onAssign }: any) {
   const [empId, setEmpId] = useState(defaultId ?? employees[0]?.id);
   const [name, setName] = useState("");
   const names = parseTaskLines(name);
+  // 去重提示：同一批里重复的 / TA 名下已有同名未完成任务的 → 提交时自动跳过
+  const existingKeys = new Set((tasks as Task[]).filter((t) => t.assignee_id === empId && t.state !== "done").map((t) => normName(t.name)));
+  const dupMark: ("" | "batch" | "exists")[] = (() => { const seen = new Set<string>(); return names.map((n) => { const k = normName(n); if (existingKeys.has(k)) return "exists"; if (seen.has(k)) return "batch"; seen.add(k); return ""; }); })();
+  const newCount = dupMark.filter((d) => !d).length;
+  const skipCount = names.length - newCount;
   const [important, setImportant] = useState(false);
   const [urgent, setUrgent] = useState(false);
   const [isPrivate, setIsPrivate] = useState(false);
@@ -1034,11 +1150,15 @@ function AssignModal({ employees, defaultId, busy, canPrivate, onClose, onAssign
         <div style={{ height: 16 }} />
         <label style={lbl}>任务内容</label>
         <textarea value={name} autoFocus rows={Math.min(10, Math.max(3, name.split("\n").length))} onChange={(e) => setName(e.target.value)} placeholder={"一行一条，例如：\n1. 整理销售数据\n2. 跟进客户应收款"} style={{ ...field, height: "auto", resize: "vertical", lineHeight: 1.5, fontFamily: "inherit" }} />
-        {names.length > 1 && (
+        {(names.length > 1 || skipCount > 0) && (
           <div style={{ marginTop: 8, border: "1px solid #dbeafe", background: "#f8fbff", borderRadius: 8, padding: "8px 10px" }}>
-            <div style={{ fontSize: 12, color: "#1d4ed8", marginBottom: 4 }}>将创建 {names.length} 条任务（优先级、日期、重复对每条都生效）</div>
+            <div style={{ fontSize: 12, color: "#1d4ed8", marginBottom: 4 }}>将创建 {newCount} 条任务（优先级、日期、重复对每条都生效）{skipCount > 0 && <span style={{ color: "#c2410c" }}> · 跳过重复 {skipCount} 条</span>}</div>
             <ol style={{ margin: 0, paddingLeft: 20, maxHeight: 140, overflowY: "auto", fontSize: 13, color: "#334155", lineHeight: 1.6 }}>
-              {names.map((n, i) => <li key={i}>{n}</li>)}
+              {names.map((n, i) => (
+                <li key={i} style={dupMark[i] ? { color: "#94a3b8", textDecoration: "line-through" } : undefined}>
+                  {n}{dupMark[i] && <span style={{ marginLeft: 6, fontSize: 11, color: "#c2410c", textDecoration: "none", display: "inline-block" }}>{dupMark[i] === "exists" ? "已有同名未完成任务" : "本批重复"}</span>}
+                </li>
+              ))}
             </ol>
           </div>
         )}
@@ -1073,7 +1193,7 @@ function AssignModal({ employees, defaultId, busy, canPrivate, onClose, onAssign
         )}
         <div style={{ display: "flex", gap: 10, marginTop: 24, justifyContent: "flex-end" }}>
           <button onClick={onClose} style={btnGhost}>取消</button>
-          <button disabled={busy || names.length === 0} onClick={() => onAssign(empId, names, important, urgent, isPrivate, startAt, recur)} style={{ ...btnPrimary, opacity: busy || names.length === 0 ? 0.5 : 1 }}>{busy ? "提交中…" : names.length > 1 ? `确认分配 ${names.length} 条` : "确认分配"}</button>
+          <button disabled={busy || newCount === 0} onClick={() => onAssign(empId, names, important, urgent, isPrivate, startAt, recur)} style={{ ...btnPrimary, opacity: busy || newCount === 0 ? 0.5 : 1 }}>{busy ? "提交中…" : newCount > 1 ? `确认分配 ${newCount} 条` : "确认分配"}</button>
         </div>
       </div>
     </div>
