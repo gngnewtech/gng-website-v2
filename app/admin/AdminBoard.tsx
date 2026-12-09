@@ -891,6 +891,9 @@ const DO_T = {
     undoConfirm: (s: string) => `取消「${s}」这一步？`, opFail: "操作失败", assignFail: "分配失败",
     assigned: (s: string, n: string) => `「${s}」已分配给 ${n}`, unassigned: (s: string) => `「${s}」已取消分配`,
     returnedTag: "已退货", retReason: "退货原因",
+    ret: "↩ 退货", undoRet: "撤销退货", retTitle: "↩ 退货", retReasonPh: "例如：客户拒收 / 型号不对 / 货物损坏…",
+    retMsg: "确认后这张 DO 直接算完成，收到「已完成」里。", retOk: "确认退货", cancel: "取消", saving: "保存中…",
+    retDone: "已标记退货", undoRetConfirm: "撤销退货？这张 DO 会回到进行中（如果步骤没全部完成）。", undoRetDone: "已撤销退货",
   },
   en: {
     title: "DOs", flow: "DO Flow →", all: "All", only: (n: string) => `Only ${n}`,
@@ -902,6 +905,9 @@ const DO_T = {
     undoConfirm: (s: string) => `Uncheck "${s}"?`, opFail: "Action failed", assignFail: "Assign failed",
     assigned: (s: string, n: string) => `"${s}" assigned to ${n}`, unassigned: (s: string) => `"${s}" unassigned`,
     returnedTag: "Returned", retReason: "Return reason",
+    ret: "↩ Return", undoRet: "Undo Return", retTitle: "↩ Return", retReasonPh: "e.g. Customer refused / wrong model / damaged goods…",
+    retMsg: "After confirming, this DO counts as completed and moves to Completed.", retOk: "Confirm Return", cancel: "Cancel", saving: "Saving…",
+    retDone: "Marked as returned", undoRetConfirm: "Undo return? This DO goes back to in progress (unless all steps are done).", undoRetDone: "Return undone",
   },
 };
 const doLangNow = (): DoLang => {
@@ -909,9 +915,43 @@ const doLangNow = (): DoLang => {
   return typeof navigator !== "undefined" && !(navigator.language || "zh").toLowerCase().startsWith("zh") ? "en" : "zh";
 };
 
-function DoColumn({ emp, orders: allOrders, files = [], employees, stepsByOrder, onToggle, onAssign }: { emp: Employee; orders: DoOrder[]; files?: DoFile[]; employees: Employee[]; stepsByOrder: Record<string, DoStep[]>; onToggle: (s: DoStep) => void; onAssign: (s: DoStep, toId: string | null) => void }) {
+function DoColumn({ emp, orders: ordersProp, files = [], employees, stepsByOrder, onToggle, onAssign }: { emp: Employee; orders: DoOrder[]; files?: DoFile[]; employees: Employee[]; stepsByOrder: Record<string, DoStep[]>; onToggle: (s: DoStep) => void; onAssign: (s: DoStep, toId: string | null) => void }) {
   const [doneOpen, setDoneOpen] = useState(false);
   const lang = useDoLang(); const t = DO_T[lang];
+  const router = useRouter();
+  // 退货：先在本地改（立刻显示），服务器刷新回来后以服务器数据为准
+  const [retPatch, setRetPatch] = useState<Record<string, Partial<DoOrder>>>({});
+  useEffect(() => { setRetPatch({}); }, [ordersProp]);
+  const allOrders = useMemo(() => ordersProp.map((o) => (retPatch[o.id] ? { ...o, ...retPatch[o.id] } : o)), [ordersProp, retPatch]);
+  const [retForm, setRetForm] = useState<null | { order: DoOrder; reason: string }>(null);
+  const [retBusy, setRetBusy] = useState(false);
+  const [retToast, setRetToast] = useState("");
+  const flash = (m: string) => { setRetToast(m); setTimeout(() => setRetToast(""), 1800); };
+  const callReturn = async (body: any) => {
+    const res = await fetch("/api/do", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "setReturn", ...body }) });
+    const d = await res.json().catch(() => ({} as any));
+    return { ok: res.ok, error: d?.error as string | undefined };
+  };
+  const saveReturn = async () => {
+    if (!retForm || !retForm.reason.trim()) return;
+    const { order, reason } = retForm;
+    setRetBusy(true);
+    const r = await callReturn({ order_id: order.id, returned: true, reason: reason.trim() });
+    setRetBusy(false);
+    if (!r.ok) { alert(r.error || t.opFail); return; }
+    setRetPatch((p) => ({ ...p, [order.id]: { returned_at: new Date().toISOString(), return_reason: reason.trim(), returned_by_name: null } }));
+    setRetForm(null);
+    flash(t.retDone);
+    router.refresh();
+  };
+  const undoReturn = async (o: DoOrder) => {
+    if (!confirm(t.undoRetConfirm)) return;
+    const r = await callReturn({ order_id: o.id, returned: false });
+    if (!r.ok) { alert(r.error || t.opFail); return; }
+    setRetPatch((p) => ({ ...p, [o.id]: { returned_at: null, return_reason: null, returned_by_name: null } }));
+    flash(t.undoRetDone);
+    router.refresh();
+  };
   // 点步骤格子 → 弹出「分配给谁」（也可以在弹窗里标记完成）
   const [stepMenu, setStepMenu] = useState<{ step: DoStep; title: string } | null>(null);
   // 管理员 / 经理默认看全部 DO，可切换只看当前员工的
@@ -1021,6 +1061,9 @@ function DoColumn({ emp, orders: allOrders, files = [], employees, stepsByOrder,
               {merging === o.id ? t.merging : t.mergePdf}
             </button>
           )}
+          {o.returned_at
+            ? <button onClick={() => undoReturn(o)} style={{ fontSize: 12, padding: "2px 10px", borderRadius: 6, border: "1px solid #fecaca", background: "#fff", color: "#b91c1c", whiteSpace: "nowrap", flex: "none", cursor: "pointer" }}>{t.undoRet}</button>
+            : <button onClick={() => setRetForm({ order: o, reason: "" })} style={{ fontSize: 12, padding: "2px 10px", borderRadius: 6, border: "1px solid #fecaca", background: "#fff", color: "#b91c1c", whiteSpace: "nowrap", flex: "none", cursor: "pointer" }}>{t.ret}</button>}
         </div>
         {(o.do_no || o.invoice_no) && (
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
@@ -1136,6 +1179,28 @@ function DoColumn({ emp, orders: allOrders, files = [], employees, stepsByOrder,
           </button>
           {doneOpen && <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "0 12px 12px" }}>{done.map(card)}</div>}
         </div>
+      )}
+      {retForm && (
+        <div style={overlay} onClick={() => setRetForm(null)}>
+          <div style={modal} onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>{t.retTitle}</h3>
+            <p style={{ fontSize: 15, fontWeight: 600, margin: "10px 0 0", wordBreak: "break-word" }}>{retForm.order.title}</p>
+            <div style={{ fontSize: 13, color: "#64748b", margin: "14px 0 6px" }}>{t.retReason}</div>
+            <textarea autoFocus rows={3} value={retForm.reason} onChange={(e) => setRetForm({ ...retForm, reason: e.target.value })} placeholder={t.retReasonPh}
+              style={{ width: "100%", boxSizing: "border-box", padding: "9px 10px", border: "1px solid #cbd5e1", borderRadius: 8, fontSize: 14, fontFamily: "inherit", outline: "none", resize: "vertical" }} />
+            <p style={{ fontSize: 12, color: "#64748b", margin: "8px 0 0" }}>{t.retMsg}</p>
+            <div style={{ display: "flex", gap: 10, marginTop: 20, justifyContent: "flex-end" }}>
+              <button onClick={() => setRetForm(null)} style={btnGhost}>{t.cancel}</button>
+              <button disabled={retBusy || !retForm.reason.trim()} onClick={saveReturn}
+                style={{ background: "#b91c1c", color: "#fff", border: "none", borderRadius: 8, padding: "9px 16px", fontSize: 14, fontWeight: 500, cursor: "pointer", opacity: retBusy || !retForm.reason.trim() ? 0.5 : 1 }}>
+                {retBusy ? t.saving : t.retOk}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {retToast && (
+        <div style={{ position: "fixed", left: "50%", top: 72, transform: "translateX(-50%)", background: "#0f172a", color: "#fff", padding: "12px 22px", borderRadius: 999, fontSize: 15, fontWeight: 600, zIndex: 100, boxShadow: "0 10px 30px rgba(15,23,42,.35)" }}>✓ {retToast}</div>
       )}
       {stepMenu && (() => {
         const st = stepMenu.step;
