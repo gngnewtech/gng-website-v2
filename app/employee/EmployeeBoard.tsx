@@ -23,7 +23,7 @@ const T = {
     add: "+ 添加", adding: "添加中…",
     empty: "还没有任务，在上面添加一个吧 🎉",
     history: "历史任务", doneAt: "完成", logout: "退出",
-    noDate: "未安排", today: "今天", tomorrow: "明天", yesterday: "昨天", completed: "已完成", belongsTo: "属于", subtaskGeneric: "子任务", mineLegend: "我做的", delegatedLegend: "别人做的",
+    noDate: "未安排", today: "今天", tomorrow: "明天", yesterday: "昨天", completed: "已完成", belongsTo: "属于", subtaskGeneric: "子任务", gotoTask: "点击定位到这条任务", mineLegend: "我做的", delegatedLegend: "别人做的",
     todo: "待开始", doing: "进行中", done: "已完成",
     priority: "优先级", important: "重要", urgent: "紧急",
     q1: "重要紧急", q2: "重要不急", q3: "紧急不重要", q4: "一般",
@@ -47,7 +47,7 @@ const T = {
     add: "+ Add", adding: "Adding…",
     empty: "No tasks yet. Add one above 🎉",
     history: "Task History", doneAt: "done", logout: "Log out",
-    noDate: "No date", today: "Today", tomorrow: "Tomorrow", yesterday: "Yesterday", completed: "Completed", belongsTo: "Part of", subtaskGeneric: "Subtask", mineLegend: "Mine to do", delegatedLegend: "Others to do",
+    noDate: "No date", today: "Today", tomorrow: "Tomorrow", yesterday: "Yesterday", completed: "Completed", belongsTo: "Part of", subtaskGeneric: "Subtask", gotoTask: "Go to this task", mineLegend: "Mine to do", delegatedLegend: "Others to do",
     todo: "To-do", doing: "In progress", done: "Done",
     priority: "Priority", important: "Important", urgent: "Urgent",
     q1: "Important & Urgent", q2: "Important", q3: "Urgent", q4: "Normal",
@@ -236,6 +236,20 @@ export default function EmployeeBoard({ me, tasks: initialTasks, staff, transfer
   };
 
   const nameById = useMemo(() => { const m: Record<string, string> = {}; tasks.forEach((x) => { m[x.id] = x.name; }); return m; }, [tasks]);
+  // —— 点子任务 / 「属于」→ 滚动到那条任务并闪烁高亮（已完成的自动展开）——
+  const [hiId, setHiId] = useState<string | null>(null);
+  const jumpTo = (id: string) => {
+    const target = tasks.find((x) => x.id === id);
+    if (!target) return;
+    if (target.state === "done") setShowHistory(true);
+    setTimeout(() => {
+      const el = document.querySelector(`[data-task="${id}"]`) as HTMLElement | null;
+      if (!el) return;
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      setHiId(id);
+      setTimeout(() => setHiId((h) => (h === id ? null : h)), 2200);
+    }, 120);
+  };
 
   const localDayKey = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
   const weekZh = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
@@ -448,8 +462,10 @@ export default function EmployeeBoard({ me, tasks: initialTasks, staff, transfer
     const editing = editingNote === x.id;
     const xNotes: TaskNote[] = notesByTask[x.id] ?? [];
     const needsAck = mine && !!x.created_by && x.created_by !== me.id && !x.acknowledged;
+    const kids = tasks.filter((c) => c.parent_id === x.id);
     return (
-      <div style={{ background: mine ? "#fff" : "#faf5ff", border: `1px solid ${needsAck ? "#f59e0b" : "#e2e8f0"}`, borderLeft: `4px solid ${mine ? "#2563eb" : "#a855f7"}`, borderRadius: 10, overflow: "hidden" }}>
+      <div data-task={x.id} style={{ background: mine ? "#fff" : "#faf5ff", border: `1px solid ${needsAck ? "#f59e0b" : "#e2e8f0"}`, borderLeft: `4px solid ${mine ? "#2563eb" : "#a855f7"}`, borderRadius: 10, overflow: "hidden",
+        ...(hiId === x.id ? { outline: "3px solid #2563eb", outlineOffset: 2, boxShadow: "0 0 0 6px rgba(37,99,235,.18)" } : {}) }}>
         <div className="emp-task">
           {x.start_at && <span style={startBadgeStyle}>🕐 {fmtDateTime(x.start_at)}</span>}
           {mine && <button onClick={() => (editingStart === x.id ? setEditingStart(null) : openStart(x))} style={timeBtnStyle(!!x.start_at)}>{t.setTime}</button>}
@@ -484,7 +500,23 @@ export default function EmployeeBoard({ me, tasks: initialTasks, staff, transfer
         </div>
 
         {x.parent_id && (
-          <div className="emp-note" style={{ fontSize: 12, color: "#94a3b8", paddingTop: 0 }}>↳ {nameById[x.parent_id] ? `${t.belongsTo}「${nameById[x.parent_id]}」` : t.subtaskGeneric}</div>
+          nameById[x.parent_id]
+            ? <div className="emp-note" style={{ fontSize: 12, paddingTop: 0 }}>
+                <span onClick={() => jumpTo(x.parent_id!)} title={t.gotoTask} style={{ color: "#64748b", cursor: "pointer", textDecoration: "underline dotted", textUnderlineOffset: 3 }}>↳ {t.belongsTo}「{nameById[x.parent_id]}」</span>
+              </div>
+            : <div className="emp-note" style={{ fontSize: 12, color: "#94a3b8", paddingTop: 0 }}>↳ {t.subtaskGeneric}</div>
+        )}
+        {kids.length > 0 && (
+          <div className="emp-note" style={{ display: "flex", flexDirection: "column", gap: 4, paddingTop: 0 }}>
+            {kids.map((c) => (
+              <div key={c.id} onClick={() => jumpTo(c.id)} title={t.gotoTask} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, flexWrap: "wrap", cursor: "pointer" }}>
+                <span style={{ color: "#94a3b8" }}>↳</span>
+                <span style={{ color: c.state === "done" ? "#94a3b8" : "#334155", textDecoration: c.state === "done" ? "line-through" : "underline dotted", textUnderlineOffset: 3, wordBreak: "break-word" }}>{c.name}</span>
+                <span style={{ fontSize: 12, color: "#2563eb", background: "#eff6ff", borderRadius: 999, padding: "1px 8px", whiteSpace: "nowrap" }}>{c.assignee_id === me.id ? t.myself : (staffMap[c.assignee_id] || "?")}</span>
+                <span style={{ ...stateBadgeStyle(c.state), fontSize: 11, padding: "1px 7px", minWidth: 0, borderRadius: 999 }}>{t[c.state]}</span>
+              </div>
+            ))}
+          </div>
         )}
         <NoteThread
           className="emp-note"
