@@ -57,6 +57,19 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true });
   }
 
+  if (action === "reorder") {
+    // 每日任务手动排序：ids 按新顺序排列，依次写 sort_order = 0,1,2…（权限由 RLS 校验）
+    const ids: unknown = body.ids;
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > 1000 || !ids.every((x) => typeof x === "string"))
+      return NextResponse.json({ error: "参数无效" }, { status: 400 });
+    const results = await Promise.all(
+      (ids as string[]).map((id, i) => supabase.from("tasks").update({ sort_order: i } as any).eq("id", id))
+    );
+    const bad = results.find((r) => r.error);
+    if (bad?.error) return NextResponse.json({ error: bad.error.message }, { status: 500 });
+    return NextResponse.json({ ok: true });
+  }
+
   if (action === "setState") {
     const { task_id, state } = body;
     if (!["todo", "doing", "done"].includes(state))

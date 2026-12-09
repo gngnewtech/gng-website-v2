@@ -10,7 +10,7 @@ import { photosToPdf } from "@/lib/photoToPdf";
 const NOTE_LABELS = { placeholder: "写进一步的进展或消息…", add: "添加跟进", adding: "保存中…", cancel: "取消", delete: "删除", confirmDelete: "删除这条跟进？", unknownAuthor: "（原备注）" };
 
 type TaskState = "todo" | "doing" | "done";
-type Task = { id: string; assignee_id: string; parent_id?: string | null; name: string; state: TaskState; important: boolean; urgent: boolean; note: string | null; is_private?: boolean; start_at?: string | null; recur?: Recur | null };
+type Task = { id: string; assignee_id: string; parent_id?: string | null; name: string; state: TaskState; important: boolean; urgent: boolean; note: string | null; is_private?: boolean; start_at?: string | null; recur?: Recur | null; sort_order?: number | null };
 type DoOrder = { id: string; title: string; do_no: string | null; invoice_no: string | null; assignee_id: string; created_at: string; done_at: string | null; returned_at?: string | null; return_reason?: string | null; returned_by_name?: string | null };
 type DoFile = { id: string; order_id: string; path: string; name: string; mime: string | null; uploaded_by_name: string | null; created_at: string; step_id?: string | null };
 const DO_BUCKET = "do-files";
@@ -143,6 +143,7 @@ function QuadBadge({ t }: { t: Task }) {
 }
 const chipStyle = (on: boolean, c: string): React.CSSProperties => ({ fontSize: 12, padding: "3px 10px", borderRadius: 999, cursor: "pointer", border: `1px solid ${on ? c : "#e2e8f0"}`, background: on ? c : "#fff", color: on ? "#fff" : "#94a3b8", fontWeight: on ? 600 : 400, whiteSpace: "nowrap", flex: "none" });
 const actBtn = (color: string = "#475569", border: string = "#cbd5e1"): React.CSSProperties => ({ fontSize: 13, padding: "3px 12px", borderRadius: 6, cursor: "pointer", border: `1px solid ${border}`, background: "#fff", color, whiteSpace: "nowrap", flex: "none" });
+const sortBtn = (disabled: boolean): React.CSSProperties => ({ width: 24, height: 24, padding: 0, borderRadius: 6, border: "1px solid #e2e8f0", background: "#fff", color: disabled ? "#cbd5e1" : "#475569", cursor: disabled ? "default" : "pointer", fontSize: 13, lineHeight: "22px" });
 const noteBtnStyle = (has: boolean): React.CSSProperties => ({ fontSize: 12, padding: "3px 10px", borderRadius: 999, cursor: "pointer", border: `1px solid ${has ? "#0f172a" : "#e2e8f0"}`, background: has ? "#0f172a" : "#fff", color: has ? "#fff" : "#94a3b8", whiteSpace: "nowrap", flex: "none" });
 
 async function api(body: any) {
@@ -291,6 +292,14 @@ export default function AdminBoard({ employees, tasks: tasksProp, notes: notesPr
     else if (next === "done" && task.recur) showToast(`已生成下一次（${RECUR_LABEL[task.recur]}）`);
     router.refresh();
   };
+  // 每日任务手动排序：ids = 未完成任务的新顺序，依次写入 sort_order
+  const doReorder = async (ids: string[]) => {
+    const backup = tasks;
+    const pos: Record<string, number> = Object.fromEntries(ids.map((id, i) => [id, i]));
+    setTasks((prev) => prev.map((x) => (x.id in pos ? { ...x, sort_order: pos[x.id] } : x)));
+    const ok = await api({ action: "reorder", ids });
+    if (!ok) { setTasks(backup); showToast("排序保存失败"); }
+  };
   // 主任务卡片里的子任务：直接「开始」/「完成」（不用二次确认）
   const doSetState = async (task: Task, next: TaskState) => {
     setTasks((prev) => prev.map((x) => (x.id === task.id ? { ...x, state: next, done_at: next === "done" ? new Date().toISOString() : null } : x)));
@@ -409,7 +418,7 @@ export default function AdminBoard({ employees, tasks: tasksProp, notes: notesPr
       <main className="ab-main" style={{ maxWidth: selected && !selected.hide_do ? 1360 : 960, margin: "0 auto", padding: 24 }}>
         {selected ? (
           <Detail emp={selected} tasks={tasksOf(selected.id)} onBack={() => setSelectedId(null)}
-            onCycle={doCycle} onSetState={doSetState} onSetPriority={doSetPriority} notesByTask={notesByTask} onAddNote={doAddNote} onDeleteNote={doDeleteNote} meId={meId} onSetStart={doSetStart} onDelete={(t: Task) => setConfirmDelete(t)} onEdit={(t: Task) => setEditTask(t)} isAdmin={isAdmin} onManageAccount={(e: Employee) => setCredsFor(e)} canRemove={isAdmin && !selected.is_admin && selected.id !== meId} onRemove={() => setRemoveEmp(selected)}
+            onCycle={doCycle} onSetState={doSetState} onReorder={doReorder} onSetPriority={doSetPriority} notesByTask={notesByTask} onAddNote={doAddNote} onDeleteNote={doDeleteNote} meId={meId} onSetStart={doSetStart} onDelete={(t: Task) => setConfirmDelete(t)} onEdit={(t: Task) => setEditTask(t)} isAdmin={isAdmin} onManageAccount={(e: Employee) => setCredsFor(e)} canRemove={isAdmin && !selected.is_admin && selected.id !== meId} onRemove={() => setRemoveEmp(selected)}
             onAssignHere={() => { setAssignFor(selected.id); setAssignOpen(true); }} onSubtask={(t: Task) => setSubFor(t)} onDedupe={doDedupe} allTasks={tasks} bar={bar}
             doOrders={doOrders} doFiles={doFiles} employees={employees} stepsByOrder={stepsByOrder} onToggleStep={doToggleStep} onAssignStep={doAssignStep} />
         ) : (
@@ -530,12 +539,19 @@ export default function AdminBoard({ employees, tasks: tasksProp, notes: notesPr
   );
 }
 
-function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], stepsByOrder = {}, onToggleStep, onAssignStep, onBack, onCycle, onSetState, onSetPriority, notesByTask, onAddNote, onDeleteNote, meId, onSetStart, onDelete, onEdit, onAssignHere, onSubtask, onDedupe, allTasks = [], bar, isAdmin, onManageAccount, canRemove, onRemove }: any) {
+function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], stepsByOrder = {}, onToggleStep, onAssignStep, onBack, onCycle, onSetState, onReorder, onSetPriority, notesByTask, onAddNote, onDeleteNote, meId, onSetStart, onDelete, onEdit, onAssignHere, onSubtask, onDedupe, allTasks = [], bar, isAdmin, onManageAccount, canRemove, onRemove }: any) {
   const s = stats(tasks); const m = META[statusOf(emp, tasks)];
   const sorted = [...tasks].sort((a, b) => {
-    // 已完成的排到最后；其余：紧急优先 → 有时间的按时间 → 无时间的在后
+    // 已完成的排到最后（按原规则）
     const ad = a.state === "done" ? 1 : 0, bd = b.state === "done" ? 1 : 0;
-    return ad !== bd ? ad - bd : byTodayFirst(a, b);
+    if (ad !== bd) return ad - bd;
+    if (ad === 1) return byTodayFirst(a, b);
+    // 未完成：手动排过的按 sort_order；还没排过的（新任务）在最上面，按原规则
+    const ao = a.sort_order ?? null, bo = b.sort_order ?? null;
+    if (ao === null && bo === null) return byTodayFirst(a, b);
+    if (ao === null) return -1;
+    if (bo === null) return 1;
+    return ao !== bo ? ao - bo : byTodayFirst(a, b);
   });
   const [editingNote, setEditingNote] = useState<string | null>(null);
   const [flash, setFlash] = useState<{ id: string; msg: string } | null>(null);
@@ -596,15 +612,43 @@ function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], steps
   const [confirmDedupe, setConfirmDedupe] = useState(false);
   useEffect(() => { if (dup.groupCount === 0) setDupOnly(false); }, [dup.groupCount]);
   const activeShown = dupOnly ? activeTasks.filter((t: Task) => dup.dupIds.has(t.id)).sort((a: Task, b: Task) => normName(a.name).localeCompare(normName(b.name))) : activeTasks;
+  // —— 手动排序：拖动 ⋮⋮ 或点 ↑ ↓（检索中 / 只看重复时不能排序）——
+  const canReorder = terms.length === 0 && !dupOnly;
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [overId, setOverId] = useState<string | null>(null);
+  const moveTo = (id: string, toIndex: number) => {
+    const ids = activeTasks.map((x: Task) => x.id);
+    const from = ids.indexOf(id);
+    if (from < 0 || toIndex < 0 || toIndex >= ids.length || from === toIndex) return;
+    ids.splice(from, 1);
+    ids.splice(toIndex, 0, id);
+    onReorder(ids);
+  };
+  const dropOn = (targetId: string) => {
+    const id = dragId;
+    setDragId(null); setOverId(null);
+    if (!id || id === targetId) return;
+    moveTo(id, activeTasks.findIndex((x: Task) => x.id === targetId));
+  };
   const renderRow = (t: Task) => {
     const editing = editingNote === t.id;
+    const activeIdx = t.state !== "done" ? activeTasks.findIndex((x: Task) => x.id === t.id) : -1;
+    const sortable = canReorder && activeIdx >= 0;
+    const dropTarget = sortable && dragId !== null && overId === t.id && dragId !== t.id;
     const tNotes: TaskNote[] = notesByTask[t.id] ?? [];
     const today = isToday(t);
     const children: Task[] = allTasks.filter((x: Task) => x.parent_id === t.id);
     return (
-      <div key={t.id} style={today
-        ? { background: "#fffbeb", border: "2px solid #f59e0b", borderLeft: "6px solid #f59e0b", borderRadius: 8, overflow: "hidden", boxShadow: "0 4px 14px rgba(245,158,11,.25)" }
-        : { background: "#fff", border: "1px solid #e2e8f0", borderRadius: 8, overflow: "hidden" }}>
+      <div key={t.id} data-row={t.id}
+        onDragOver={sortable && dragId ? (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; if (overId !== t.id) setOverId(t.id); } : undefined}
+        onDrop={sortable && dragId ? (e) => { e.preventDefault(); dropOn(t.id); } : undefined}
+        style={{
+          ...(today
+            ? { background: "#fffbeb", border: "2px solid #f59e0b", borderLeft: "6px solid #f59e0b", borderRadius: 8, overflow: "hidden", boxShadow: "0 4px 14px rgba(245,158,11,.25)" }
+            : { background: "#fff", border: "1px solid #e2e8f0", borderRadius: 8, overflow: "hidden" }),
+          ...(dragId === t.id ? { opacity: 0.4 } : {}),
+          ...(dropTarget ? { outline: "2px dashed #2563eb", outlineOffset: 2 } : {}),
+        }}>
         <div className="ab-trow" style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 16px 6px", flexWrap: "wrap" }}>
           <StartBadge t={t} />
           <button onClick={() => (editingStart === t.id ? setEditingStart(null) : openStart(t))} style={{ fontSize: 13, padding: "3px 10px", borderRadius: 6, cursor: "pointer", border: `1px solid ${t.start_at ? "#0369a1" : "#cbd5e1"}`, background: t.start_at ? "#0369a1" : "#fff", color: t.start_at ? "#fff" : "#475569", flex: "none" }}>日期</button>
@@ -612,6 +656,22 @@ function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], steps
           <button onClick={() => onSetPriority(t, t.important, !t.urgent)} style={chipStyle(t.urgent, "#be123c")}>紧急</button>
           <PrivateBadge t={t} />
           {dup.dupIds.has(t.id) && <span style={{ fontSize: 11, padding: "1px 7px", borderRadius: 999, color: "#c2410c", background: "#fff7ed", border: "1px solid #fed7aa", whiteSpace: "nowrap", flex: "none" }}>⚠ 重复</span>}
+          {sortable && (
+            <span style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 4, flex: "none" }}>
+              <button onClick={() => moveTo(t.id, activeIdx - 1)} disabled={activeIdx === 0} title="上移" style={sortBtn(activeIdx === 0)}>↑</button>
+              <button onClick={() => moveTo(t.id, activeIdx + 1)} disabled={activeIdx === activeTasks.length - 1} title="下移" style={sortBtn(activeIdx === activeTasks.length - 1)}>↓</button>
+              <span draggable title="拖动排序"
+                onDragStart={(e) => {
+                  setDragId(t.id);
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/plain", t.id);
+                  const row = (e.currentTarget as HTMLElement).closest("[data-row]") as HTMLElement | null;
+                  if (row) e.dataTransfer.setDragImage(row, 24, 20);
+                }}
+                onDragEnd={() => { setDragId(null); setOverId(null); }}
+                style={{ cursor: "grab", userSelect: "none", fontSize: 16, lineHeight: "24px", color: "#94a3b8", padding: "0 6px", letterSpacing: -3 }}>⋮⋮</span>
+            </span>
+          )}
         </div>
         {/* 第二行：任务标题（整行宽度） */}
         <div className="ab-tname" style={{ padding: "0 16px 8px", fontSize: 15, lineHeight: 1.4, wordBreak: "break-word", textDecoration: t.state === "done" ? "line-through" : "none", color: t.state === "done" ? "#94a3b8" : today ? "#0f172a" : "#334155", fontWeight: today ? 700 : 400 }}>{t.name}</div>
@@ -703,7 +763,7 @@ function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], steps
           <button onClick={onAssignHere} style={btnPrimary}>+ 给 {emp.name} 派任务</button>
         </div>
       </div>
-      <p style={{ fontSize: 12, color: "#94a3b8", margin: "0 0 12px" }}>今天的任务置顶并以橙色突出 · 点状态字切换进度（已完成再点复制新任务）· 点「日期」可设每天/每周/每月/每2个月/每3个月/每年重复，完成后自动生成下一次 · 点「重要」「紧急」调优先级</p>
+      <p style={{ fontSize: 12, color: "#94a3b8", margin: "0 0 12px" }}>拖动右侧 ⋮⋮ 或点 ↑ ↓ 调整顺序（新任务出现在最上面）· 今天的任务以橙色突出 · 点状态字切换进度（已完成再点复制新任务）· 点「日期」可设每天/每周/每月/每2个月/每3个月/每年重复，完成后自动生成下一次 · 点「重要」「紧急」调优先级</p>
       {sorted.length > 0 && (
         <div style={{ position: "relative", marginBottom: 12 }}>
           <input value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setSearch(""); }}

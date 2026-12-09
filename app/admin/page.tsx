@@ -29,7 +29,7 @@ export default async function AdminPage() {
 
   const { data: tasks } = await supabase
     .from("tasks")
-    .select("id, assignee_id, parent_id, name, state, important, urgent, note, is_private, start_at, recur, created_at")
+    .select("*") // 含 sort_order（排序 SQL 未运行时该字段为空也不报错）
     .order("created_at", { ascending: true });
 
   // 跟进记录（多条；经理看不到的任务的跟进由 RLS 过滤）
