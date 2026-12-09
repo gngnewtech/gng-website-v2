@@ -243,6 +243,14 @@ export default function AdminBoard({ employees, tasks: tasksProp, notes: notesPr
     else if (next === "done" && task.recur) showToast(`已生成下一次（${RECUR_LABEL[task.recur]}）`);
     router.refresh();
   };
+  // 主任务卡片里的子任务：直接「开始」/「完成」（不用二次确认）
+  const doSetState = async (task: Task, next: TaskState) => {
+    setTasks((prev) => prev.map((x) => (x.id === task.id ? { ...x, state: next, done_at: next === "done" ? new Date().toISOString() : null } : x)));
+    const ok = await api({ action: "setState", task_id: task.id, state: next });
+    if (!ok) { setTasks((prev) => prev.map((x) => (x.id === task.id ? task : x))); showToast("操作失败"); }
+    else if (next === "done" && task.recur) showToast(`已生成下一次（${RECUR_LABEL[task.recur]}）`);
+    router.refresh();
+  };
   const doSetPriority = async (task: Task, important: boolean, urgent: boolean) => {
     await api({ action: "setPriority", task_id: task.id, important, urgent });
     router.refresh();
@@ -353,7 +361,7 @@ export default function AdminBoard({ employees, tasks: tasksProp, notes: notesPr
       <main className="ab-main" style={{ maxWidth: selected && !selected.hide_do ? 1360 : 960, margin: "0 auto", padding: 24 }}>
         {selected ? (
           <Detail emp={selected} tasks={tasksOf(selected.id)} onBack={() => setSelectedId(null)}
-            onCycle={doCycle} onSetPriority={doSetPriority} notesByTask={notesByTask} onAddNote={doAddNote} onDeleteNote={doDeleteNote} meId={meId} onSetStart={doSetStart} onDelete={(t: Task) => setConfirmDelete(t)} onEdit={(t: Task) => setEditTask(t)} isAdmin={isAdmin} onManageAccount={(e: Employee) => setCredsFor(e)} canRemove={isAdmin && !selected.is_admin && selected.id !== meId} onRemove={() => setRemoveEmp(selected)}
+            onCycle={doCycle} onSetState={doSetState} onSetPriority={doSetPriority} notesByTask={notesByTask} onAddNote={doAddNote} onDeleteNote={doDeleteNote} meId={meId} onSetStart={doSetStart} onDelete={(t: Task) => setConfirmDelete(t)} onEdit={(t: Task) => setEditTask(t)} isAdmin={isAdmin} onManageAccount={(e: Employee) => setCredsFor(e)} canRemove={isAdmin && !selected.is_admin && selected.id !== meId} onRemove={() => setRemoveEmp(selected)}
             onAssignHere={() => { setAssignFor(selected.id); setAssignOpen(true); }} onSubtask={(t: Task) => setSubFor(t)} allTasks={tasks} bar={bar}
             doOrders={doOrders} doFiles={doFiles} employees={employees} stepsByOrder={stepsByOrder} onToggleStep={doToggleStep} onAssignStep={doAssignStep} />
         ) : (
@@ -474,7 +482,7 @@ export default function AdminBoard({ employees, tasks: tasksProp, notes: notesPr
   );
 }
 
-function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], stepsByOrder = {}, onToggleStep, onAssignStep, onBack, onCycle, onSetPriority, notesByTask, onAddNote, onDeleteNote, meId, onSetStart, onDelete, onEdit, onAssignHere, onSubtask, allTasks = [], bar, isAdmin, onManageAccount, canRemove, onRemove }: any) {
+function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], stepsByOrder = {}, onToggleStep, onAssignStep, onBack, onCycle, onSetState, onSetPriority, notesByTask, onAddNote, onDeleteNote, meId, onSetStart, onDelete, onEdit, onAssignHere, onSubtask, allTasks = [], bar, isAdmin, onManageAccount, canRemove, onRemove }: any) {
   const s = stats(tasks); const m = META[statusOf(emp, tasks)];
   const sorted = [...tasks].sort((a, b) => {
     // 已完成的排到最后；其余：紧急优先 → 有时间的按时间 → 无时间的在后
@@ -555,6 +563,8 @@ function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], steps
                 <span style={{ color: c.state === "done" ? "#94a3b8" : "#334155", textDecoration: c.state === "done" ? "line-through" : "none", wordBreak: "break-word" }}>{c.name}</span>
                 <span style={{ fontSize: 12, color: "#2563eb", background: "#eff6ff", borderRadius: 999, padding: "1px 8px", whiteSpace: "nowrap" }}>{empName[c.assignee_id] ?? "?"}</span>
                 <span style={{ fontSize: 11, padding: "1px 7px", borderRadius: 999, whiteSpace: "nowrap", color: TASK_TONE[c.state].color, background: TASK_TONE[c.state].bg }}>{TASK_LABEL[c.state]}</span>
+                {c.state === "todo" && <button onClick={() => onSetState(c, "doing")} style={{ fontSize: 11, padding: "1px 9px", borderRadius: 999, cursor: "pointer", whiteSpace: "nowrap", border: "1px solid #bfdbfe", background: "#fff", color: "#2563eb" }}>开始</button>}
+                {c.state === "doing" && <button onClick={() => onSetState(c, "done")} style={{ fontSize: 11, padding: "1px 9px", borderRadius: 999, cursor: "pointer", whiteSpace: "nowrap", border: "1px solid #a7f3d0", background: "#fff", color: "#047857" }}>完成</button>}
               </div>
             ))}
           </div>
