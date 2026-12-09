@@ -113,7 +113,10 @@ export default function LoginsBoard({ people, logs, tableMissing, now }: { peopl
       return {
         p, lastLogin, lastActive, status, ms,
         // 来过几天：有「打开系统」或「登录」的不同日期数
-        days7: new Set(mine.filter((l) => l.event === "login" || l.event === "visit").map((l) => dayNo(new Date(l.created_at).getTime()))).size,
+        days7: new Set([
+          ...mine.filter((l) => l.event === "login" || l.event === "visit").map((l) => dayNo(new Date(l.created_at).getTime())),
+          ...(lastActive && ms >= week ? [dayNo(ms)] : []), // 最近打开那天也算（当天第一次打开可能早于记录功能上线）
+        ]).size,
         fails7: mine.filter((l) => l.event === "fail").length,
       };
     }).sort((a, b) => a.status.rank - b.status.rank || b.ms - a.ms);
