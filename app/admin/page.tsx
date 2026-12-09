@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
+import { touchLastSeen } from "@/lib/loginLog";
 import { rollOverdueTasks } from "@/lib/rollOverdue";
 import AdminBoard from "./AdminBoard";
 
@@ -17,6 +18,9 @@ export default async function AdminPage() {
     .eq("user_id", user.id)
     .maybeSingle();
   if (!me?.is_admin && !me?.is_manager) redirect("/employee");
+
+  // 最近活动时间（登录记录页看谁在线）
+  await touchLastSeen(me?.id);
 
   // 过期未完成的任务，日期自动改为今天
   await rollOverdueTasks();
