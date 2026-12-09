@@ -2,6 +2,7 @@
 
 // DO 流程：DO → DO BACK → 递交发票 → 收款 → 采购 → 入库 → 付款 → 完成
 import React, { useEffect, useMemo, useState } from "react";
+import NotifyBell from "../../_shared/NotifyBell";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { mergeDoPdf, pickMergeFiles } from "@/lib/mergeDoPdf";
@@ -440,6 +441,7 @@ export default function DoBoard({ me, email, employees, orders: ordersProp, step
         <div style={{ maxWidth: 960, margin: "0 auto", padding: "0 24px", height: 56, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
           <span style={{ color: "#fbbf24", fontFamily: "ui-monospace,monospace", letterSpacing: ".16em", fontSize: 13, whiteSpace: "nowrap" }}>● {t.brand}</span>
           <div style={{ display: "flex", alignItems: "center", gap: 16, fontSize: 14 }}>
+            <NotifyBell meId={me.id} />
             <a href={me.canManage ? "/admin" : "/employee"} style={{ color: "#cbd5e1", textDecoration: "none", whiteSpace: "nowrap" }}>{me.canManage ? t.board : t.myTasks}</a>
             <span className="do-email" style={{ color: "#cbd5e1", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 200 }}>{email}</span>
             <button onClick={logout} style={{ background: "none", border: "none", color: "#cbd5e1", cursor: "pointer", fontSize: 14, whiteSpace: "nowrap" }}>{t.logout}</button>
