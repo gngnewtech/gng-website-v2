@@ -11,7 +11,7 @@ type Person = {
   isAdmin: boolean; isManager: boolean; hasAccount: boolean;
   lastSeenAt: string | null; lastSignInAt: string | null;
 };
-type Log = { id: string; employee_id: string | null; username: string | null; event: "login" | "fail" | "logout"; ip: string | null; location: string | null; user_agent: string | null; created_at: string };
+type Log = { id: string; employee_id: string | null; username: string | null; event: "login" | "fail" | "logout" | "visit"; ip: string | null; location: string | null; user_agent: string | null; created_at: string };
 type Lang = "zh" | "en";
 
 const ONLINE_MS = 10 * 60000; // 10 分钟内打开过页面 = 在线
@@ -26,24 +26,24 @@ const T = {
   zh: {
     title: "登录记录", sub: "每个人的登录情况（迪拜时间）", back: "← 返回",
     online: "在线", today: "今天来过", daysAgo: (n: number) => `${n} 天未登录`, never: "从未登录", noAccount: "未开通账号",
-    cName: "姓名", cStatus: "状态", cLastLogin: "最近登录", cLastSeen: "最近活动", c7: "近 7 天登录", c7f: "近 7 天失败",
+    cName: "姓名", cStatus: "状态", cLastSeen: "最近打开系统", cLastLogin: "最近输密码登录", c7: "近 7 天来过", c7f: "近 7 天失败",
     statOnline: "现在在线", statToday: "今天来过", statAway: "3 天以上没来", statFail: "近 7 天登录失败",
-    logs: "登录明细（最近 30 天）", all: "全部", login: "登录", fail: "失败", logout: "退出",
+    logs: "登录明细（最近 30 天）", all: "全部", visit: "打开系统", login: "输密码登录", fail: "失败", logout: "退出", days: (n: number) => `${n} 天`,
     lTime: "时间", lWho: "人员", lEvent: "结果", lDevice: "设备", lPlace: "IP / 地点",
     none: "暂无记录", showAll: "显示全部人员", only: (n: string) => `只看：${n}`, unknown: (u: string) => `未知用户「${u}」`,
-    missing: "还没有运行登录记录的 SQL（supabase/migrations/20261209_login_logs.sql）。运行后才会开始记录明细；上面的「最近登录」来自登录账号，现在就能看。",
+    missing: "还没有运行登录记录的 SQL（supabase/migrations/20261209_login_logs.sql）。运行后才会开始记录明细；上面的「最近输密码登录」来自登录账号，现在就能看。",
     justNow: "刚刚", minAgo: (n: number) => `${n} 分钟前`, hrAgo: (n: number) => `${n} 小时前`, dAgo: (n: number) => `${n} 天前`,
     admin: "管理员", manager: "经理", more: (n: number) => `还有 ${n} 条，只显示最近 300 条`,
   },
   en: {
     title: "Login activity", sub: "Everyone's sign-in status (Dubai time)", back: "← Back",
     online: "Online", today: "Active today", daysAgo: (n: number) => `Away ${n} day${n > 1 ? "s" : ""}`, never: "Never signed in", noAccount: "No account",
-    cName: "Name", cStatus: "Status", cLastLogin: "Last sign-in", cLastSeen: "Last active", c7: "Sign-ins (7d)", c7f: "Failed (7d)",
+    cName: "Name", cStatus: "Status", cLastSeen: "Last opened", cLastLogin: "Last password sign-in", c7: "Days active (7d)", c7f: "Failed (7d)",
     statOnline: "Online now", statToday: "Active today", statAway: "Away 3+ days", statFail: "Failed sign-ins (7d)",
-    logs: "Sign-in log (last 30 days)", all: "All", login: "Sign-in", fail: "Failed", logout: "Sign-out",
+    logs: "Sign-in log (last 30 days)", all: "All", visit: "Opened", login: "Password sign-in", fail: "Failed", logout: "Sign-out", days: (n: number) => `${n} d`,
     lTime: "Time", lWho: "Person", lEvent: "Result", lDevice: "Device", lPlace: "IP / Location",
     none: "No records", showAll: "Show everyone", only: (n: string) => `Only: ${n}`, unknown: (u: string) => `Unknown user "${u}"`,
-    missing: "The login-log SQL (supabase/migrations/20261209_login_logs.sql) has not been run yet. Detailed records start after it runs; \"Last sign-in\" above already works.",
+    missing: "The login-log SQL (supabase/migrations/20261209_login_logs.sql) has not been run yet. Detailed records start after it runs; \"Last password sign-in\" above already works.",
     justNow: "just now", minAgo: (n: number) => `${n} min ago`, hrAgo: (n: number) => `${n} h ago`, dAgo: (n: number) => `${n} d ago`,
     admin: "Admin", manager: "Manager", more: (n: number) => `${n} more — showing latest 300`,
   },
@@ -112,7 +112,8 @@ export default function LoginsBoard({ people, logs, tableMissing, now }: { peopl
       }
       return {
         p, lastLogin, lastActive, status, ms,
-        logins7: mine.filter((l) => l.event === "login").length,
+        // 来过几天：有「打开系统」或「登录」的不同日期数
+        days7: new Set(mine.filter((l) => l.event === "login" || l.event === "visit").map((l) => dayNo(new Date(l.created_at).getTime()))).size,
         fails7: mine.filter((l) => l.event === "fail").length,
       };
     }).sort((a, b) => a.status.rank - b.status.rank || b.ms - a.ms);
@@ -127,6 +128,7 @@ export default function LoginsBoard({ people, logs, tableMissing, now }: { peopl
 
   const shown = logs.filter((l) => (!who || l.employee_id === who) && (ev === "all" || l.event === ev));
   const EV: Record<Log["event"], { label: string; color: string; bg: string }> = {
+    visit: { label: t.visit, color: "#1d4ed8", bg: "#eff6ff" },
     login: { label: t.login, color: "#047857", bg: "#ecfdf5" },
     fail: { label: t.fail, color: "#be123c", bg: "#fff1f2" },
     logout: { label: t.logout, color: "#475569", bg: "#f1f5f9" },
@@ -178,12 +180,12 @@ export default function LoginsBoard({ people, logs, tableMissing, now }: { peopl
           <table style={{ width: "100%", borderCollapse: "collapse" }}>
             <thead>
               <tr>
-                <th style={th}>{t.cName}</th><th style={th}>{t.cStatus}</th><th style={th}>{t.cLastLogin}</th>
-                <th style={th}>{t.cLastSeen}</th><th style={{ ...th, textAlign: "right" }}>{t.c7}</th><th style={{ ...th, textAlign: "right" }}>{t.c7f}</th>
+                <th style={th}>{t.cName}</th><th style={th}>{t.cStatus}</th><th style={th}>{t.cLastSeen}</th>
+                <th style={th}>{t.cLastLogin}</th><th style={{ ...th, textAlign: "right" }}>{t.c7}</th><th style={{ ...th, textAlign: "right" }}>{t.c7f}</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map(({ p, lastLogin, lastActive, status, logins7, fails7 }) => {
+              {rows.map(({ p, lastLogin, lastActive, status, days7, fails7 }) => {
                 const on = who === p.id;
                 return (
                   <tr key={p.id} className="lg-row" onClick={() => setWho(on ? null : p.id)}
@@ -201,9 +203,9 @@ export default function LoginsBoard({ people, logs, tableMissing, now }: { peopl
                         {tag(status.label, status.color, status.bg)}
                       </span>
                     </td>
-                    <td style={td}>{fmt(lastLogin)}<div style={{ fontSize: 12, color: "#94a3b8" }}>{ago(lastLogin)}</div></td>
                     <td style={td}>{fmt(lastActive)}<div style={{ fontSize: 12, color: "#94a3b8" }}>{ago(lastActive)}</div></td>
-                    <td style={{ ...td, textAlign: "right", fontWeight: 600 }}>{logins7}</td>
+                    <td style={{ ...td, color: "#64748b" }}>{fmt(lastLogin)}<div style={{ fontSize: 12, color: "#94a3b8" }}>{ago(lastLogin)}</div></td>
+                    <td style={{ ...td, textAlign: "right", fontWeight: 600 }}>{t.days(days7)}</td>
                     <td style={{ ...td, textAlign: "right", fontWeight: 600, color: fails7 ? "#be123c" : "#cbd5e1" }}>{fails7}</td>
                   </tr>
                 );
@@ -220,7 +222,7 @@ export default function LoginsBoard({ people, logs, tableMissing, now }: { peopl
           </h3>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {who && <button onClick={() => setWho(null)} style={pill(false)}>{t.showAll}</button>}
-            {(["all", "login", "fail", "logout"] as const).map((k) => (
+            {(["all", "visit", "login", "fail", "logout"] as const).map((k) => (
               <button key={k} onClick={() => setEv(k)} style={pill(ev === k)}>{k === "all" ? t.all : EV[k].label}</button>
             ))}
           </div>
