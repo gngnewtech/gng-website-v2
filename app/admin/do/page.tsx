@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
+import { touchLastSeen } from "@/lib/loginLog";
 import DoBoard from "./DoBoard";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +17,9 @@ export default async function DoPage() {
     .maybeSingle();
   if (!me) redirect("/login");
   if (me.hide_do) redirect("/employee"); // 不需要看 DO 流程的员工（Mahan）
+
+  // 最近活动时间（登录记录页看谁在线）
+  await touchLastSeen(me?.id);
 
   const canManage = !!(me.is_admin || me.is_manager);
 

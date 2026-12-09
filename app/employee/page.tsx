@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
+import { touchLastSeen } from "@/lib/loginLog";
 import { rollOverdueTasks } from "@/lib/rollOverdue";
 import EmployeeBoard from "./EmployeeBoard";
 
@@ -18,6 +19,9 @@ export default async function EmployeePage() {
 
   if (!me) redirect("/login");
   if (me.is_admin) redirect("/admin"); // 经理可以进来看自己的任务，不跳走
+
+  // 最近活动时间（登录记录页看谁在线）
+  await touchLastSeen(me?.id);
 
   // 过期未完成的任务，日期自动改为今天
   await rollOverdueTasks();

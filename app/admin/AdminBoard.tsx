@@ -423,6 +423,7 @@ export default function AdminBoard({ employees, tasks: tasksProp, notes: notesPr
                 {isAdmin && <button onClick={() => setStaffOpen(true)} style={btnGhost}>设置员工</button>}
                 {isAdmin && <button onClick={() => setAddOpen(true)} style={btnGhost}>+ 添加员工</button>}
                 <a href="/admin/do" style={{ ...btnGhost, textDecoration: "none", display: "inline-block" }}>DO 流程</a>
+                {isAdmin && <a href="/admin/logins" style={{ ...btnGhost, textDecoration: "none", display: "inline-block" }}>登录记录</a>}
                 <button onClick={() => { setAssignFor(undefined); setAssignOpen(true); }} style={btnPrimary}>+ 分配任务</button>
               </div>
             </div>
