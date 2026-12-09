@@ -217,6 +217,8 @@ export default function AdminBoard({ employees, tasks: tasksProp, notes: notesPr
   const [assignOpen, setAssignOpen] = useState(false);
   const [assignFor, setAssignFor] = useState<string | undefined>(undefined);
   const [subFor, setSubFor] = useState<Task | null>(null);
+  // 点子任务 / 「属于」→ 跳到该任务负责人的页面并定位到那条任务
+  const [focusTaskId, setFocusTaskId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Task | null>(null);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -229,6 +231,11 @@ export default function AdminBoard({ employees, tasks: tasksProp, notes: notesPr
 
   const tasksOf = (empId: string) => tasks.filter((t) => t.assignee_id === empId);
   const selected = employees.find((e) => e.id === selectedId) ?? null;
+  const jumpToTask = (t: Task) => {
+    if (!employees.some((e) => e.id === t.assignee_id)) { showToast("找不到这条任务的负责人"); return; }
+    setSelectedId(t.assignee_id);
+    setFocusTaskId(t.id);
+  };
 
   const overview = useMemo(() => {
     const c: Record<Status, number> = { completed: 0, ontrack: 0, behind: 0, absent: 0 };
@@ -428,6 +435,7 @@ export default function AdminBoard({ employees, tasks: tasksProp, notes: notesPr
           <Detail emp={selected} tasks={tasksOf(selected.id)} onBack={() => setSelectedId(null)}
             onCycle={doCycle} onSetState={doSetState} onReorder={doReorder} onSetPriority={doSetPriority} notesByTask={notesByTask} onAddNote={doAddNote} onDeleteNote={doDeleteNote} meId={meId} onSetStart={doSetStart} onDelete={(t: Task) => setConfirmDelete(t)} onEdit={(t: Task) => setEditTask(t)} isAdmin={isAdmin} onManageAccount={(e: Employee) => setCredsFor(e)} canRemove={isAdmin && !selected.is_admin && selected.id !== meId} onRemove={() => setRemoveEmp(selected)}
             onAssignHere={() => { setAssignFor(selected.id); setAssignOpen(true); }} onSubtask={(t: Task) => setSubFor(t)} onDedupe={doDedupe} allTasks={tasks} bar={bar}
+            onJump={jumpToTask} focusId={focusTaskId} onFocused={() => setFocusTaskId(null)}
             doOrders={doOrders} doFiles={doFiles} employees={employees} stepsByOrder={stepsByOrder} onToggleStep={doToggleStep} onAssignStep={doAssignStep} />
         ) : (
           <>
@@ -548,7 +556,7 @@ export default function AdminBoard({ employees, tasks: tasksProp, notes: notesPr
   );
 }
 
-function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], stepsByOrder = {}, onToggleStep, onAssignStep, onBack, onCycle, onSetState, onReorder, onSetPriority, notesByTask, onAddNote, onDeleteNote, meId, onSetStart, onDelete, onEdit, onAssignHere, onSubtask, onDedupe, allTasks = [], bar, isAdmin, onManageAccount, canRemove, onRemove }: any) {
+function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], stepsByOrder = {}, onToggleStep, onAssignStep, onBack, onCycle, onSetState, onReorder, onSetPriority, notesByTask, onAddNote, onDeleteNote, meId, onSetStart, onDelete, onEdit, onAssignHere, onSubtask, onDedupe, allTasks = [], bar, isAdmin, onJump, focusId = null, onFocused, onManageAccount, canRemove, onRemove }: any) {
   const s = stats(tasks); const m = META[statusOf(emp, tasks)];
   const sorted = [...tasks].sort((a, b) => {
     // 已完成的排到最后（按原规则）
@@ -623,6 +631,25 @@ function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], steps
   const [dupOnly, setDupOnly] = useState(false);
   const [confirmDedupe, setConfirmDedupe] = useState(false);
   useEffect(() => { if (dup.groupCount === 0) setDupOnly(false); }, [dup.groupCount]);
+  // —— 跳转定位：清掉检索/筛选，已完成的自动展开，滚动到那条任务并闪烁高亮 ——
+  const [hiId, setHiId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!focusId) return;
+    const target = tasks.find((x: Task) => x.id === focusId);
+    if (!target) { onFocused?.(); return; }
+    setSearch(""); setDupOnly(false);
+    if (target.state === "done") setDoneOpen(true);
+    const timer = setTimeout(() => {
+      const el = document.querySelector(`[data-row="${focusId}"]`) as HTMLElement | null;
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        setHiId(focusId);
+        setTimeout(() => setHiId((h) => (h === focusId ? null : h)), 2200);
+      }
+      onFocused?.();
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [focusId, emp.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const activeShown = dupOnly ? activeTasks.filter((t: Task) => dup.dupIds.has(t.id)).sort((a: Task, b: Task) => normName(a.name).localeCompare(normName(b.name))) : activeTasks;
   // —— 手动排序：拖动 ⋮⋮ 或点 ↑ ↓（检索中 / 只看重复时不能排序）——
   const canReorder = terms.length === 0 && !dupOnly;
@@ -666,6 +693,7 @@ function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], steps
             : { background: "#fff", border: "1px solid #e2e8f0", borderRadius: 8, overflow: "hidden" }),
           ...(dragId === t.id ? { opacity: 0.4 } : {}),
           ...(dropTarget ? { outline: "2px dashed #2563eb", outlineOffset: 2 } : {}),
+          ...(hiId === t.id ? { outline: "3px solid #2563eb", outlineOffset: 2, boxShadow: "0 0 0 6px rgba(37,99,235,.18)", transition: "box-shadow .3s" } : {}),
         }}>
         <div className="ab-trow" style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 16px 6px", flexWrap: "wrap" }}>
           <StartBadge t={t} />
@@ -705,13 +733,15 @@ function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], steps
         {(t.parent_id || children.length > 0) && (
           <div style={{ padding: "0 16px 10px", display: "flex", flexDirection: "column", gap: 4 }}>
             {t.parent_id && (
-              <div style={{ fontSize: 12, color: "#94a3b8" }}>↳ {taskName[t.parent_id] ? `属于「${taskName[t.parent_id]}」` : "子任务"}</div>
+              taskName[t.parent_id] && onJump
+                ? <button onClick={() => { const p = allTasks.find((x: Task) => x.id === t.parent_id); if (p) onJump(p); }} title="跳到主任务" style={{ alignSelf: "flex-start", fontSize: 12, color: "#64748b", background: "none", border: "none", padding: 0, cursor: "pointer", textAlign: "left", textDecoration: "underline dotted", textUnderlineOffset: 3 }}>↳ 属于「{taskName[t.parent_id]}」</button>
+                : <div style={{ fontSize: 12, color: "#94a3b8" }}>↳ {taskName[t.parent_id] ? `属于「${taskName[t.parent_id]}」` : "子任务"}</div>
             )}
             {children.map((c: Task) => (
               <div key={c.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, flexWrap: "wrap" }}>
                 <span style={{ color: "#94a3b8" }}>↳</span>
-                <span style={{ color: c.state === "done" ? "#94a3b8" : "#334155", textDecoration: c.state === "done" ? "line-through" : "none", wordBreak: "break-word" }}>{c.name}</span>
-                <span style={{ fontSize: 12, color: "#2563eb", background: "#eff6ff", borderRadius: 999, padding: "1px 8px", whiteSpace: "nowrap" }}>{empName[c.assignee_id] ?? "?"}</span>
+                <span onClick={() => onJump?.(c)} title={`跳到 ${empName[c.assignee_id] ?? ""} 的这条子任务`} style={{ cursor: "pointer", color: c.state === "done" ? "#94a3b8" : "#334155", textDecoration: c.state === "done" ? "line-through" : "underline dotted", textUnderlineOffset: 3, wordBreak: "break-word" }}>{c.name}</span>
+                <span onClick={() => onJump?.(c)} style={{ cursor: "pointer", fontSize: 12, color: "#2563eb", background: "#eff6ff", borderRadius: 999, padding: "1px 8px", whiteSpace: "nowrap" }}>{empName[c.assignee_id] ?? "?"} →</span>
                 <span style={{ fontSize: 11, padding: "1px 7px", borderRadius: 999, whiteSpace: "nowrap", color: TASK_TONE[c.state].color, background: TASK_TONE[c.state].bg }}>{TASK_LABEL[c.state]}</span>
                 {c.state === "todo" && <button onClick={() => onSetState(c, "doing")} style={{ fontSize: 11, padding: "1px 9px", borderRadius: 999, cursor: "pointer", whiteSpace: "nowrap", border: "1px solid #bfdbfe", background: "#fff", color: "#2563eb" }}>开始</button>}
                 {c.state === "doing" && <button onClick={() => onSetState(c, "done")} style={{ fontSize: 11, padding: "1px 9px", borderRadius: 999, cursor: "pointer", whiteSpace: "nowrap", border: "1px solid #a7f3d0", background: "#fff", color: "#047857" }}>完成</button>}
