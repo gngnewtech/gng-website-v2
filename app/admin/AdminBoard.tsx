@@ -54,6 +54,12 @@ const dayKey = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2
 function isToday(t: Task) {
   return !!t.start_at && t.state !== "done" && dayKey(new Date(t.start_at)) === dayKey(new Date());
 }
+// 开始日期在明天及以后 → 自动排到下面（到了那天自动回到上面）
+function isFuture(t: Task) {
+  return !!t.start_at && dayKey(new Date(t.start_at)) > dayKey(new Date());
+}
+// 排序分组：今天/过期/没日期 为一组；以后的按日期各成一组
+const sortBucket = (t: Task) => (isFuture(t) ? dayKey(new Date(t.start_at as string)) : "");
 // 开始日期标签（按本地日期显示）；今天的任务用醒目的橙色「今天」
 function StartBadge({ t }: { t: Task }) {
   if (!t.start_at) return null;
@@ -549,7 +555,10 @@ function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], steps
     const ad = a.state === "done" ? 1 : 0, bd = b.state === "done" ? 1 : 0;
     if (ad !== bd) return ad - bd;
     if (ad === 1) return byTodayFirst(a, b);
-    // 未完成：手动排过的按 sort_order；还没排过的（新任务）在最上面，按原规则
+    // 未完成：明天及以后的排到下面，按日期先后
+    const ak = sortBucket(a), bk = sortBucket(b);
+    if (ak !== bk) return ak < bk ? -1 : 1;
+    // 同一组内：手动排过的按 sort_order；还没排过的（新任务）在最上面，按原规则
     const ao = a.sort_order ?? null, bo = b.sort_order ?? null;
     if (ao === null && bo === null) return byTodayFirst(a, b);
     if (ao === null) return -1;
@@ -631,13 +640,19 @@ function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], steps
     const id = dragId;
     setDragId(null); setOverId(null);
     if (!id || id === targetId) return;
+    const dragged = activeTasks.find((x: Task) => x.id === id), target = activeTasks.find((x: Task) => x.id === targetId);
+    if (!dragged || !target || sortBucket(dragged) !== sortBucket(target)) return; // 只能在同一天的组内排
     moveTo(id, activeTasks.findIndex((x: Task) => x.id === targetId));
   };
   const renderRow = (t: Task) => {
     const editing = editingNote === t.id;
     const activeIdx = t.state !== "done" ? activeTasks.findIndex((x: Task) => x.id === t.id) : -1;
     const sortable = canReorder && activeIdx >= 0;
-    const dropTarget = sortable && dragId !== null && overId === t.id && dragId !== t.id;
+    const dragTask = dragId ? activeTasks.find((x: Task) => x.id === dragId) : null;
+    const dropTarget = sortable && !!dragTask && overId === t.id && dragId !== t.id && sortBucket(dragTask) === sortBucket(t);
+    // ↑ ↓ 只在同一组内移动（今天的不会被移到明天的后面）
+    const upOff = activeIdx <= 0 || sortBucket(activeTasks[activeIdx - 1]) !== sortBucket(t);
+    const downOff = activeIdx < 0 || activeIdx >= activeTasks.length - 1 || sortBucket(activeTasks[activeIdx + 1]) !== sortBucket(t);
     const tNotes: TaskNote[] = notesByTask[t.id] ?? [];
     const today = isToday(t);
     const children: Task[] = allTasks.filter((x: Task) => x.parent_id === t.id);
@@ -661,8 +676,8 @@ function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], steps
           {dup.dupIds.has(t.id) && <span style={{ fontSize: 11, padding: "1px 7px", borderRadius: 999, color: "#c2410c", background: "#fff7ed", border: "1px solid #fed7aa", whiteSpace: "nowrap", flex: "none" }}>⚠ 重复</span>}
           {sortable && (
             <span style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 4, flex: "none" }}>
-              <button onClick={() => moveTo(t.id, activeIdx - 1)} disabled={activeIdx === 0} title="上移" style={sortBtn(activeIdx === 0)}>↑</button>
-              <button onClick={() => moveTo(t.id, activeIdx + 1)} disabled={activeIdx === activeTasks.length - 1} title="下移" style={sortBtn(activeIdx === activeTasks.length - 1)}>↓</button>
+              <button onClick={() => moveTo(t.id, activeIdx - 1)} disabled={upOff} title="上移" style={sortBtn(upOff)}>↑</button>
+              <button onClick={() => moveTo(t.id, activeIdx + 1)} disabled={downOff} title="下移" style={sortBtn(downOff)}>↓</button>
               <span draggable title="拖动排序"
                 onDragStart={(e) => {
                   setDragId(t.id);
@@ -766,7 +781,7 @@ function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], steps
           <button onClick={onAssignHere} style={btnPrimary}>+ 给 {emp.name} 派任务</button>
         </div>
       </div>
-      <p style={{ fontSize: 12, color: "#94a3b8", margin: "0 0 12px" }}>拖动右侧 ⋮⋮ 或点 ↑ ↓ 调整顺序（新任务出现在最上面）· 今天的任务以橙色突出 · 点状态字切换进度（已完成再点复制新任务）· 点「日期」可设每天/每周/每月/每2个月/每3个月/每年重复，完成后自动生成下一次 · 点「重要」「紧急」调优先级</p>
+      <p style={{ fontSize: 12, color: "#94a3b8", margin: "0 0 12px" }}>拖动右侧 ⋮⋮ 或点 ↑ ↓ 调整顺序（新任务出现在最上面；明天及以后的自动排到下面，到那天自动回到上面）· 今天的任务以橙色突出 · 点状态字切换进度（已完成再点复制新任务）· 点「日期」可设每天/每周/每月/每2个月/每3个月/每年重复，完成后自动生成下一次 · 点「重要」「紧急」调优先级</p>
       {sorted.length > 0 && (
         <div style={{ position: "relative", marginBottom: 12 }}>
           <input value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setSearch(""); }}
