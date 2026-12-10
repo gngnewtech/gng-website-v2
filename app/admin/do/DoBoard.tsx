@@ -102,8 +102,9 @@ const CSS = `
   .do-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .do-email { display: none; }
 }
-@media (max-width: 420px) {
-  .do-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 560px) {
+  .do-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .do-step-name { font-size: 12px; }
 }
 `;
 
@@ -360,10 +361,10 @@ export default function DoBoard({ me, email, employees, orders: ordersProp, step
               <button onClick={() => toggle(s)} title={on ? `${s.done_by_name ?? ""} ${fmt(s.done_at, lang)}` : t.clickToDone}
                 style={{ textAlign: "left", padding: "8px 8px", cursor: "pointer", minHeight: 58, display: "flex", flexDirection: "column", gap: 3, flex: 1,
                   border: "none", background: "transparent" }}>
-                <span style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 13, fontWeight: 600, color: on ? "#047857" : isNext ? "#1d4ed8" : "#64748b" }}>
-                  <span style={{ width: 15, height: 15, borderRadius: 4, flex: "none", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 10, color: "#fff",
+                <span style={{ display: "flex", alignItems: "flex-start", gap: 5, fontSize: 13, fontWeight: 600, color: on ? "#047857" : isNext ? "#1d4ed8" : "#64748b" }}>
+                  <span style={{ width: 15, height: 15, marginTop: 1, borderRadius: 4, flex: "none", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 10, color: "#fff",
                     background: on ? "#10b981" : "#fff", border: `1.5px solid ${on ? "#10b981" : isNext ? "#2563eb" : "#cbd5e1"}` }}>{on ? "✓" : ""}</span>
-                  <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{stepName(s.name, lang)}</span>
+                  <span className="do-step-name" style={{ lineHeight: 1.25, minWidth: 0, overflowWrap: "anywhere" }}>{stepName(s.name, lang)}</span>
                 </span>
                 {on && <span style={{ fontSize: 11, color: "#64748b", lineHeight: 1.3 }}>{fmt(s.done_at, lang)}</span>}
                 {on && s.done_by_name && <span style={{ fontSize: 11, color: "#94a3b8", lineHeight: 1.3 }}>{s.done_by_name}</span>}

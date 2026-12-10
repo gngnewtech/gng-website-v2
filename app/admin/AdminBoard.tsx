@@ -405,7 +405,7 @@ export default function AdminBoard({ employees, tasks: tasksProp, notes: notesPr
     <div style={{ minHeight: "100vh", background: "#f8fafc", fontFamily: 'system-ui,-apple-system,"PingFang SC",sans-serif', color: "#1e293b" }}>
       <style>{`
         .ab-dosteps { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
-        @media (max-width: 600px) { .ab-dosteps { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+        @media (max-width: 600px) { .ab-dosteps { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
         .ab-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
         @media (max-width: 1100px) { .ab-cols { grid-template-columns: minmax(0, 1fr); } }
         @media (max-width: 600px) {
@@ -1137,7 +1137,7 @@ function DoColumn({ emp, orders: ordersProp, files = [], employees, stepsByOrder
                 style={{ padding: "6px 4px", borderRadius: 6, cursor: "pointer", fontSize: 12, lineHeight: 1.3, textAlign: "center", minWidth: 0, display: "flex", flexDirection: "column", alignItems: "stretch",
                   border: `${isNext ? 2 : 1}px solid ${on ? "#10b981" : isNext ? "#2563eb" : "#e2e8f0"}`,
                   background: on ? "#ecfdf5" : "#fff", color: on ? "#047857" : isNext ? "#1d4ed8" : "#94a3b8", fontWeight: on || isNext ? 600 : 400 }}>
-                <div style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{on ? "✓ " : ""}{doStepName(s.name, lang)}</div>
+                <div style={{ overflowWrap: "anywhere" }}>{on ? "✓ " : ""}{doStepName(s.name, lang)}</div>
                 {on && <div style={{ fontSize: 10, fontWeight: 400, color: "#64748b", marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{fmtT(s.done_at!)}</div>}
                 {s.assignee_id && <div style={{ fontSize: 10, fontWeight: 600, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: s.assignee_id === emp.id ? "#b45309" : "#1d4ed8" }}>👤 {empName[s.assignee_id] ?? "?"}</div>}
                 {/* 这一步的附件 */}
