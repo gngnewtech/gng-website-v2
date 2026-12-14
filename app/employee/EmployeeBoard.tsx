@@ -302,9 +302,9 @@ export default function EmployeeBoard({ me, tasks: initialTasks, staff, transfer
     doCycleNow(task);
   };
   const doCycleNow = async (task: Task) => {
-    // 已完成再点 → 复制一条新的「待开始」任务（同一层级、归自己），原任务保持已完成
+    // 已完成再点 → 复制一条新的「进行中」任务（同一层级、归自己），原任务保持已完成
     if (task.state === "done") {
-      const temp: Task = { id: "temp-" + Date.now(), name: task.name, state: "todo", done_at: null, important: task.important, urgent: task.urgent, note: null, assignee_id: me.id, parent_id: task.parent_id, created_by: me.id, acknowledged: true, start_at: null };
+      const temp: Task = { id: "temp-" + Date.now(), name: task.name, state: "doing", done_at: null, important: task.important, urgent: task.urgent, note: null, assignee_id: me.id, parent_id: task.parent_id, created_by: me.id, acknowledged: true, start_at: null };
       setTasks((prev) => [...prev, temp]);
       showFlash(task.id, t.copiedNew);
       const ok = await api({ action: "assign", name: task.name, important: task.important, urgent: task.urgent, parent_id: task.parent_id });
@@ -443,7 +443,7 @@ export default function EmployeeBoard({ me, tasks: initialTasks, staff, transfer
     setBusy(true);
     setNewTask("");
     const startIso = newStart ? new Date(newStart).toISOString() : null;
-    const temps: Task[] = names.map((name, i) => ({ id: "temp-" + Date.now() + "-" + i, name, state: "todo", done_at: null, important, urgent, note: null, assignee_id: me.id, parent_id: null, created_by: me.id, acknowledged: true, start_at: startIso }));
+    const temps: Task[] = names.map((name, i) => ({ id: "temp-" + Date.now() + "-" + i, name, state: "doing", done_at: null, important, urgent, note: null, assignee_id: me.id, parent_id: null, created_by: me.id, acknowledged: true, start_at: startIso }));
     setTasks((prev) => [...prev, ...temps]);
     let allOk = true;
     for (const name of names) {

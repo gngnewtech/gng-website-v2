@@ -290,7 +290,7 @@ export default function AdminBoard({ employees, tasks: tasksProp, notes: notesPr
     router.refresh();
   };
   const doCycle = async (task: Task) => {
-    // 已完成再点 → 复制一条新的「待开始」任务给同一员工，原任务保持已完成
+    // 已完成再点 → 复制一条新的「进行中」任务给同一员工，原任务保持已完成
     if (task.state === "done") {
       if (task.recur) { showToast("重复任务已自动生成下一次"); return; }
       await api({ action: "assign", assignee_id: task.assignee_id, name: task.name, important: task.important, urgent: task.urgent, is_private: isAdmin && !!task.is_private });
@@ -583,6 +583,12 @@ function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], steps
     setTimeout(() => setFlash((f) => (f && f.id === t.id ? null : f)), 1500);
     onCycle(t);
   };
+  // 「完成」按钮：不管待开始还是进行中，确认后直接标为已完成
+  const finishTask = (t: Task) => {
+    setFlash({ id: t.id, msg: "→ " + TASK_LABEL.done });
+    setTimeout(() => setFlash((f) => (f && f.id === t.id ? null : f)), 1500);
+    onSetState(t, "done");
+  };
   const clickStatus = (t: Task) => {
     // 进行中 → 已完成 需二次确认，防误点
     if (t.state === "doing") { setConfirmDone(t); return; }
@@ -728,6 +734,7 @@ function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], steps
           <button onClick={() => onSubtask(t)} style={actBtn("#2563eb", "#bfdbfe")}>子任务</button>
           <button onClick={() => onDelete(t)} style={actBtn("#dc2626", "#fecaca")}>删除</button>
           <button onClick={() => clickStatus(t)} style={{ background: TASK_TONE[t.state].bg, color: TASK_TONE[t.state].color, border: "none", borderRadius: 6, padding: "4px 8px", cursor: "pointer", fontSize: 12, width: 60, flex: "none" }}>{TASK_LABEL[t.state]}</button>
+          {t.state !== "done" && <button onClick={() => setConfirmDone(t)} style={actBtn("#047857", "#a7f3d0")}>完成</button>}
           {flash && flash.id === t.id && <span style={{ fontSize: 12, fontWeight: 600, color: "#047857", background: "#ecfdf5", border: "1px solid #a7f3d0", borderRadius: 999, padding: "2px 10px", whiteSpace: "nowrap", flex: "none" }}>✓ {flash.msg}</span>}
         </div>
         {(t.parent_id || children.length > 0) && (
@@ -887,7 +894,7 @@ function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], steps
             <p style={{ fontSize: 15, fontWeight: 600, margin: "0 0 20px", wordBreak: "break-word" }}>{confirmDone.name}</p>
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
               <button onClick={() => setConfirmDone(null)} style={btnGhost}>取消</button>
-              <button onClick={() => { const t = confirmDone; setConfirmDone(null); runCycle(t); }} style={btnPrimary}>确认完成</button>
+              <button onClick={() => { const t = confirmDone; setConfirmDone(null); finishTask(t); }} style={btnPrimary}>确认完成</button>
             </div>
           </div>
         </div>
