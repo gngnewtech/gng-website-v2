@@ -9,6 +9,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { ddmmyyyy } from "@/lib/fmtDate";
 
 type Lang = "zh" | "en";
 type Kind = "task_new" | "task_transfer" | "do_order" | "do_step";
@@ -59,9 +60,7 @@ function fmtWhen(iso: string, lang: Lang) {
   if (diff < 86400000) return t.hourAgo(Math.floor(diff / 3600000));
   const hh = String(d.getHours()).padStart(2, "0");
   const mm = String(d.getMinutes()).padStart(2, "0");
-  return lang === "zh"
-    ? `${d.getMonth() + 1}月${d.getDate()}日 ${hh}:${mm}`
-    : d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return `${ddmmyyyy(d)} ${hh}:${mm}`;
 }
 
 export default function NotifyBell({ meId, extra = [] }: { meId: string | null; extra?: ExtraNotif[] }) {

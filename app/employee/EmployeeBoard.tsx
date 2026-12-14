@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import NoteThread, { type TaskNote } from "../_shared/NoteThread";
 import NotifyBell, { type ExtraNotif } from "../_shared/NotifyBell";
+import { ddmmyyyy } from "@/lib/fmtDate";
 
 type TaskState = "todo" | "doing" | "done";
 type Task = {
@@ -219,14 +220,14 @@ export default function EmployeeBoard({ me, tasks: initialTasks, staff, transfer
   const fmtDate = (iso: string | null) => {
     if (!iso) return "";
     const d = new Date(iso);
-    return lang === "zh" ? `${d.getMonth() + 1}月${d.getDate()}日` : d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    return ddmmyyyy(d);
   };
   const fmtDateTime = (iso: string | null) => {
     if (!iso) return "";
     const d = new Date(iso);
     const hh = String(d.getHours()).padStart(2, "0");
     const mm = String(d.getMinutes()).padStart(2, "0");
-    return lang === "zh" ? `${d.getMonth() + 1}月${d.getDate()}日 ${hh}:${mm}` : d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    return `${ddmmyyyy(d)} ${hh}:${mm}`;
   };
   const toLocalInput = (iso: string | null) => {
     if (!iso) return "";
@@ -262,7 +263,7 @@ export default function EmployeeBoard({ me, tasks: initialTasks, staff, transfer
     if (diff === 0) return t.today;
     if (diff === 1) return t.tomorrow;
     if (diff === -1) return t.yesterday;
-    return lang === "zh" ? `${d.getMonth() + 1}月${d.getDate()}日 ${weekZh[d.getDay()]}` : d.toLocaleDateString("en-US", { month: "short", day: "numeric", weekday: "short" });
+    return lang === "zh" ? `${ddmmyyyy(d)} ${weekZh[d.getDay()]}` : `${ddmmyyyy(d)} ${d.toLocaleDateString("en-US", { weekday: "short" })}`;
   };
 
   const activeTasks = tasks.filter((x) => x.state !== "done");

@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { mergeDoPdf, pickMergeFiles } from "@/lib/mergeDoPdf";
 import { photosToPdf } from "@/lib/photoToPdf";
+import { ddmmyyyyHM } from "@/lib/fmtDate";
 
 type Me = { id: string; name: string; isAdmin: boolean; canManage: boolean; canSeeAll?: boolean };
 type Emp = { id: string; name: string; role: string | null };
@@ -85,9 +86,7 @@ const errText = (e: string | undefined, lang: Lang) => (e && lang === "en" ? ERR
 function fmt(iso: string | null, lang: Lang = "zh") {
   if (!iso) return "";
   const d = new Date(iso);
-  const p = (n: number) => String(n).padStart(2, "0");
-  if (lang === "en") return d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
-  return `${d.getMonth() + 1}月${d.getDate()}日 ${p(d.getHours())}:${p(d.getMinutes())}`;
+  return ddmmyyyyHM(d);
 }
 
 const CSS = `

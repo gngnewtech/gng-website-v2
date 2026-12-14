@@ -7,6 +7,7 @@ import NoteThread, { type TaskNote } from "../_shared/NoteThread";
 import { createClient } from "@/lib/supabase/client";
 import { mergeDoPdf, pickMergeFiles } from "@/lib/mergeDoPdf";
 import { photosToPdf } from "@/lib/photoToPdf";
+import { ddmmyyyy, ddmmyyyyHM } from "@/lib/fmtDate";
 
 const NOTE_LABELS = { placeholder: "写进一步的进展或消息…", add: "添加跟进", adding: "保存中…", cancel: "取消", delete: "删除", confirmDelete: "删除这条跟进？", unknownAuthor: "（原备注）" };
 
@@ -64,7 +65,7 @@ const sortBucket = (t: Task) => (isFuture(t) ? dayKey(new Date(t.start_at as str
 function StartBadge({ t }: { t: Task }) {
   if (!t.start_at) return null;
   const d = new Date(t.start_at);
-  const txt = `${d.getMonth() + 1}月${d.getDate()}日`;
+  const txt = ddmmyyyy(d);
   const recur = t.recur ? ` · 🔁${RECUR_LABEL[t.recur]}` : "";
   if (isToday(t)) {
     return <span style={{ fontSize: 12, fontWeight: 700, color: "#fff", background: "#f59e0b", borderRadius: 999, padding: "2px 10px", whiteSpace: "nowrap", flex: "none" }}>📅 今天 {txt}{recur}</span>;
@@ -1088,7 +1089,7 @@ function DoColumn({ emp, orders: ordersProp, files = [], employees, stepsByOrder
   const isDone = (o: DoOrder) => { if (o.returned_at) return true; const l = (stepsByOrder[o.id] ?? []).filter((s) => s.name !== "完成"); return l.length > 0 && (l.every((s) => s.done_at) || !!finishStep(o)?.done_at); };
   const active = orders.filter((o) => !isDone(o)).sort(byDoDate);
   const done = orders.filter(isDone).sort(byDoDate);
-  const fmtT = (iso: string) => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+  const fmtT = (iso: string) => ddmmyyyyHM(new Date(iso));
   // 签字 DO + 发票 合成一个 PDF
   const [merging, setMerging] = useState<string | null>(null);
   const mergeOrder = async (o: DoOrder) => {
