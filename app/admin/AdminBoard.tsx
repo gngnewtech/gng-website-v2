@@ -687,6 +687,9 @@ function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], steps
     // ↑ ↓ 只在同一组内移动（今天的不会被移到明天的后面）
     const upOff = activeIdx <= 0 || sortBucket(activeTasks[activeIdx - 1]) !== sortBucket(t);
     const downOff = activeIdx < 0 || activeIdx >= activeTasks.length - 1 || sortBucket(activeTasks[activeIdx + 1]) !== sortBucket(t);
+    // ↓ 直接移到同一组（今天）的最后
+    let groupLast = activeIdx;
+    while (groupLast >= 0 && groupLast + 1 < activeTasks.length && sortBucket(activeTasks[groupLast + 1]) === sortBucket(t)) groupLast++;
     const tNotes: TaskNote[] = notesByTask[t.id] ?? [];
     const today = isToday(t);
     const children: Task[] = allTasks.filter((x: Task) => x.parent_id === t.id);
@@ -712,7 +715,7 @@ function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], steps
           {sortable && (
             <span style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 4, flex: "none" }}>
               <button onClick={() => moveTo(t.id, activeIdx - 1)} disabled={upOff} title="上移" style={sortBtn(upOff)}>↑</button>
-              <button onClick={() => moveTo(t.id, activeIdx + 1)} disabled={downOff} title="下移" style={sortBtn(downOff)}>↓</button>
+              <button onClick={() => moveTo(t.id, groupLast)} disabled={downOff} title="移到今天最后" style={sortBtn(downOff)}>↓</button>
               <span draggable title="拖动排序"
                 onDragStart={(e) => {
                   setDragId(t.id);
@@ -819,7 +822,7 @@ function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], steps
           <button onClick={onAssignHere} style={btnPrimary}>+ 给 {emp.name} 派任务</button>
         </div>
       </div>
-      <p style={{ fontSize: 12, color: "#94a3b8", margin: "0 0 12px" }}>拖动右侧 ⋮⋮ 或点 ↑ ↓ 调整顺序（新任务出现在最上面；明天及以后的自动排到下面，到那天自动回到上面）· 今天的任务以橙色突出 · 点状态字切换进度（已完成再点复制新任务）· 点「日期」可设每天/每周/每月/每2个月/每3个月/每年重复，完成后自动生成下一次 · 点「重要」「紧急」调优先级</p>
+      <p style={{ fontSize: 12, color: "#94a3b8", margin: "0 0 12px" }}>拖动右侧 ⋮⋮ 或点 ↑ ↓ 调整顺序（↓ 直接移到当天最后；新任务出现在最上面；明天及以后的自动排到下面，到那天自动回到上面）· 今天的任务以橙色突出 · 点状态字切换进度（已完成再点复制新任务）· 点「日期」可设每天/每周/每月/每2个月/每3个月/每年重复，完成后自动生成下一次 · 点「重要」「紧急」调优先级</p>
       {sorted.length > 0 && (
         <div style={{ position: "relative", marginBottom: 12 }}>
           <input value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setSearch(""); }}
