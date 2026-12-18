@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/client";
 import { mergeDoPdf, pickMergeFiles } from "@/lib/mergeDoPdf";
 import { photosToPdf } from "@/lib/photoToPdf";
 import { ddmmyyyy, ddmmyyyyHM } from "@/lib/fmtDate";
+import VisaCard from "./VisaCard";
 
 const NOTE_LABELS = { placeholder: "写进一步的进展或消息…", add: "添加跟进", adding: "保存中…", cancel: "取消", delete: "删除", confirmDelete: "删除这条跟进？", unknownAuthor: "（原备注）" };
 
@@ -449,6 +450,7 @@ export default function AdminBoard({ employees, tasks: tasksProp, notes: notesPr
                 {isAdmin && <button onClick={() => setStaffOpen(true)} style={btnGhost}>设置员工</button>}
                 {isAdmin && <button onClick={() => setAddOpen(true)} style={btnGhost}>+ 添加员工</button>}
                 <a href="/admin/do" style={{ ...btnGhost, textDecoration: "none", display: "inline-block" }}>DO 流程</a>
+                {isAdmin && <a href="https://soxiba.com/admin/visa" target="_blank" rel="noreferrer" style={{ ...btnGhost, textDecoration: "none", display: "inline-block" }}>签证</a>}
                 {isAdmin && <a href="/admin/logins" style={{ ...btnGhost, textDecoration: "none", display: "inline-block" }}>登录记录</a>}
                 <button onClick={() => { setAssignFor(undefined); setAssignOpen(true); }} style={btnPrimary}>+ 分配任务</button>
               </div>
@@ -814,6 +816,7 @@ function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], steps
           <div style={{ fontSize: 12, color: "#94a3b8" }}>完成 {s.done}/{s.total}</div>
         </div>
       </div>
+      {isAdmin && emp.id === meId && <VisaCard />}
       <div className={emp.hide_do ? undefined : "ab-cols"} style={{ marginTop: 24 }}>
       <section style={{ minWidth: 0 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", margin: "0 0 12px" }}>
