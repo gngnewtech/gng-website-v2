@@ -46,7 +46,7 @@ function Footer() {
 export default function SiteChrome({ children }: { children: ReactNode }) {
   const pathname = usePathname() || "";
   // 任务系统相关页面：不显示网站头尾
-  const bare = ["/login", "/admin", "/employee", "/clock"].some((p) => pathname.startsWith(p));
+  const bare = ["/login", "/admin", "/employee"].some((p) => pathname.startsWith(p));
   if (bare) return <>{children}</>;
   return (
     <>

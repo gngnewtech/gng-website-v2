@@ -13,24 +13,25 @@ import { currentShift, dubaiDate, type AttendanceRow } from "@/lib/attendance";
 
 export const dynamic = "force-dynamic";
 
-const DAYS = 31;
+const DAYS = 2;
 const DAY = 86400000;
 const LOCK_MS = 5000;
 
 class Fail extends Error {
-  constructor(public code: string, public status: number) { super(code); }
+  constructor(public code: string, public status: number, public detail?: string) { super(code); }
 }
-// 数据库报错：表还没建（SQL 未运行）单独提示，其余只记日志
+// 数据库报错：表还没建（SQL 未运行）单独提示；其余记日志，具体原因只显示给管理员
 function check(error: any) {
   if (!error) return;
   if (error.code === "42P01" || error.code === "PGRST205") throw new Fail("notReady", 503);
   console.error("attendance", error);
-  throw new Fail("server", 500);
+  // 42501：密钥没有这张表的权限
+  throw new Fail(error.code === "42501" ? "noAccess" : "server", 500, `${error.code ?? ""} ${error.message ?? ""}`.trim());
 }
 async function handle(fn: () => Promise<any>) {
   try { return NextResponse.json(await fn()); }
   catch (e: any) {
-    if (e instanceof Fail) return NextResponse.json({ error: e.code }, { status: e.status });
+    if (e instanceof Fail) return NextResponse.json({ error: e.code, detail: e.detail }, { status: e.status });
     console.error("attendance", e);
     return NextResponse.json({ error: "server" }, { status: 500 });
   }
@@ -90,7 +91,7 @@ async function linkedEmployee(admin: any, sx: any, employeeId: string): Promise<
   return emp && isActive(emp) ? emp : null;
 }
 
-// 最近 31 天，不含后台预先填好的以后的日子；同一天有重复记录时有打卡时间的排前面
+// 今天和昨天（昨天的用于跨夜班），不含后台预先填好的以后的日子；同一天有重复记录时有打卡时间的排前面
 async function recentRows(sx: any, emp: SxEmployee): Promise<AttendanceRow[]> {
   const { data, error } = await sx.from("attendance").select("*")
     .eq("employee_name", emp.name)
@@ -115,15 +116,20 @@ export async function GET(req: Request) {
     const me = await getMe();
     const target = new URL(req.url).searchParams.get("employee_id");
     if (target && !me.is_admin) throw new Fail("forbidden", 403);
-    const admin: any = createAdminClient();
-    const sx = soxiba();
-    const emp = await linkedEmployee(admin, sx, target || me.id);
-    const rows = emp ? await recentRows(sx, emp) : [];
-    if (!target) return { rows, linked: pub(emp) };
+    try {
+      const admin: any = createAdminClient();
+      const sx = soxiba();
+      const emp = await linkedEmployee(admin, sx, target || me.id);
+      const rows = emp ? await recentRows(sx, emp) : [];
+      if (!target) return { rows, linked: pub(emp) };
 
-    const { data: all, error } = await sx.from("employees").select("id, name, company, status").order("name", { ascending: true });
-    check(error);
-    return { rows, linked: pub(emp), options: (all ?? []).filter((e: any) => e.name && isActive(e)).map(pub) };
+      const { data: all, error } = await sx.from("employees").select("id, name, company, status").order("name", { ascending: true });
+      check(error);
+      return { rows, linked: pub(emp), options: (all ?? []).filter((e: any) => e.name && isActive(e)).map(pub) };
+    } catch (e: any) {
+      if (e instanceof Fail && !me.is_admin) e.detail = undefined;
+      throw e;
+    }
   });
 }
 

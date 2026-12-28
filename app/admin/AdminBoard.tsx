@@ -9,7 +9,7 @@ import { mergeDoPdf, pickMergeFiles } from "@/lib/mergeDoPdf";
 import { photosToPdf } from "@/lib/photoToPdf";
 import { ddmmyyyy, ddmmyyyyHM } from "@/lib/fmtDate";
 import VisaCard from "./VisaCard";
-import AttendanceCard from "./AttendanceCard";
+import PunchBar from "../_shared/PunchBar";
 
 const NOTE_LABELS = { placeholder: "写进一步的进展或消息…", add: "添加跟进", adding: "保存中…", cancel: "取消", delete: "删除", confirmDelete: "删除这条跟进？", unknownAuthor: "（原备注）" };
 
@@ -426,7 +426,6 @@ export default function AdminBoard({ employees, tasks: tasksProp, notes: notesPr
           <div className="ab-head-right" style={{ display: "flex", alignItems: "center", gap: 16, fontSize: 14 }}>
             <NotifyBell meId={meId} />
             <span style={{ fontSize: 12, padding: "2px 8px", borderRadius: 999, border: "1px solid #334155", color: "#fbbf24", whiteSpace: "nowrap", flex: "none" }}>{isAdmin ? "管理员" : "经理"}</span>
-            <a href="/clock" style={{ color: "#cbd5e1", textDecoration: "none", whiteSpace: "nowrap", flex: "none" }}>打卡</a>
             {!isAdmin && <a href="/employee" style={{ color: "#cbd5e1", textDecoration: "none", whiteSpace: "nowrap", flex: "none" }}>我的任务</a>}
             <span className="ab-email" style={{ color: "#cbd5e1", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 200 }}>{adminEmail}</span>
             <button onClick={logout} style={{ background: "none", border: "none", color: "#cbd5e1", cursor: "pointer", fontSize: 14, whiteSpace: "nowrap", flex: "none" }}>退出</button>
@@ -819,11 +818,11 @@ function Detail({ emp, tasks, doOrders = [], doFiles = [], employees = [], steps
         </div>
       </div>
       {isAdmin && emp.id === meId && <VisaCard />}
-      {isAdmin && <AttendanceCard emp={emp} />}
       <div className={emp.hide_do ? undefined : "ab-cols"} style={{ marginTop: 24 }}>
       <section style={{ minWidth: 0 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", margin: "0 0 12px" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12, margin: "0 0 12px" }}>
         <h4 style={{ fontSize: 14, fontWeight: 600, color: "#475569", margin: 0 }}>每日任务</h4>
+        {(isAdmin || emp.id === meId) && <PunchBar key={emp.id} emp={emp} self={emp.id === meId} isAdmin={isAdmin} />}
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <button onClick={onAssignHere} style={btnPrimary}>+ 给 {emp.name} 派任务</button>
         </div>

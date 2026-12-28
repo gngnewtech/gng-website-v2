@@ -14,7 +14,6 @@ const MAX_SHIFT_MS = 16 * 3600000;
 
 export const dubaiDate = (ms: number = Date.now()) => new Date(ms + DUBAI).toISOString().slice(0, 10);
 export const dubaiTime = (v: string | number) => new Date(new Date(v).getTime() + DUBAI).toISOString().slice(11, 16);
-export const showDate = (d: string) => d.slice(0, 10).split("-").reverse().join("/");
 export const mapUrl = (lat: number, lng: number) => `https://www.google.com/maps?q=${lat},${lng}`;
 
 // 当前这一班：今天已打上班卡的记录；或昨天上班、还没打下班卡且不超过 16 小时的
@@ -24,12 +23,6 @@ export function currentShift(rows: AttendanceRow[], now: number = Date.now()): A
   return punched.find((r) => r.work_date.slice(0, 10) === today)
     ?? punched.find((r) => !r.check_out && now - new Date(r.check_in!).getTime() < MAX_SHIFT_MS)
     ?? null;
-}
-
-export function workedText(r: AttendanceRow, zh = true) {
-  if (!r.check_in || !r.check_out) return "";
-  const m = Math.max(0, Math.floor((new Date(r.check_out).getTime() - new Date(r.check_in).getTime()) / 60000));
-  return zh ? `${Math.floor(m / 60)}小时${m % 60}分` : `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
 // 没有打卡时间的日子（SOXIBA 后台标的休息、请假等）

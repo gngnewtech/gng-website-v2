@@ -22,7 +22,7 @@ alter table public.attendance_links enable row level security;
 revoke all on public.attendance_links from anon, authenticated;
 grant select, insert, update, delete on public.attendance_links to service_role;
 
--- Mahan、Danny：已确认两边名字一样，自动对应；其他人在员工详情页的「打卡」卡片里选
+-- Mahan、Danny：已确认两边名字一样，自动对应；其他人在员工详情页「每日任务」旁边的「设置」里选
 insert into public.attendance_links (employee_id, match_by_name)
 select id, true from public.employees where lower(username) in ('soxibagng', 'danny')
 on conflict (employee_id) do nothing;

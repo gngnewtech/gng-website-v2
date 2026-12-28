@@ -26,9 +26,6 @@ const T = {
   },
 };
 
-// 从打卡链接过来的，登录后回到打卡页（只认这一个地址，不跳去别处）
-const nextPath = () => (new URLSearchParams(window.location.search).get("next") === "/clock" ? "/clock" : null);
-
 export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -59,7 +56,7 @@ export default function LoginPage() {
         .select("is_admin, is_manager")
         .eq("user_id", user.id)
         .maybeSingle();
-      if (emp) { router.replace(nextPath() ?? (emp.is_admin || emp.is_manager ? "/admin" : "/employee")); return; }
+      if (emp) { router.replace(emp.is_admin || emp.is_manager ? "/admin" : "/employee"); return; }
       setChecking(false);
     })();
   }, []);
@@ -88,7 +85,7 @@ export default function LoginPage() {
       return;
     }
 
-    router.push(nextPath() ?? data.dest ?? "/employee");
+    router.push(data.dest || "/employee");
     router.refresh();
   };
 
