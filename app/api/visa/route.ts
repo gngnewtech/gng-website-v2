@@ -9,7 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
-const EXPIRING_DAYS = 60;
+const EXPIRING_DAYS = 30;
 
 export async function GET() {
   const supabase: any = await createClient();

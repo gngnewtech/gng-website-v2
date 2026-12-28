@@ -105,5 +105,5 @@ export default function VisaCard() {
   );
 }
 
-const EXPIRING_LABEL = "60天内到期";
-const EXPIRING_DAYS_TEXT = "60 天";
+const EXPIRING_LABEL = "30天内到期";
+const EXPIRING_DAYS_TEXT = "30 天";
