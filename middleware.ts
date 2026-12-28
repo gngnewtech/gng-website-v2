@@ -1,5 +1,5 @@
 // 放置位置：middleware.ts（项目根目录，和 package.json 同级）
-// 作用：每次请求刷新登录会话；未登录时访问 /admin 或 /employee 会被赶回 /login。
+// 作用：每次请求刷新登录会话；未登录时访问 /admin、/employee 或 /clock 会被赶回 /login（打卡链接登录后回到 /clock）。
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -33,10 +33,10 @@ export async function middleware(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const path = request.nextUrl.pathname;
-  const isProtected = path.startsWith("/admin") || path.startsWith("/employee");
+  const isProtected = path.startsWith("/admin") || path.startsWith("/employee") || path === "/clock";
 
   if (isProtected && !user) {
-    return NextResponse.redirect(new URL("/login", request.url));
+    return NextResponse.redirect(new URL(path === "/clock" ? "/login?next=/clock" : "/login", request.url));
   }
 
   return response;
@@ -44,5 +44,5 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   // 只对这些路由跑中间件，不影响你的官网首页
-  matcher: ["/admin/:path*", "/employee/:path*"],
+  matcher: ["/admin/:path*", "/employee/:path*", "/clock"],
 };
